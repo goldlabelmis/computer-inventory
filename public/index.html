@@ -143,12 +143,13 @@
     </div>
   </div>
 
-  <!-- MODAL: ADD / EDIT WORKSTATION -->
+  <!-- MODAL: ADD / EDIT / CLONE WORKSTATION -->
   <div id="workstation-modal" class="modal">
     <div class="modal-card">
       <h3 id="workstation-modal-title">Add Workstation</h3>
       <form id="add-workstation-form">
         <input type="hidden" id="edit-comp-id">
+        <input type="hidden" id="clone-from-comp-id">
         <div class="form-group"><label>Property Name</label><input type="text" id="prop-name" placeholder="r3com11" required></div>
         <div class="form-group"><label>Property Code</label><input type="text" id="prop-code" placeholder="168-r3com11" required></div>
         <div class="form-row">
@@ -158,6 +159,12 @@
         <div class="form-row">
           <div class="form-group"><label>DRP 1</label><input type="text" id="prop-drp1" placeholder="reinner"></div>
           <div class="form-group"><label>DRP 2</label><input type="text" id="prop-drp2" placeholder="joram"></div>
+        </div>
+        <div id="clone-parts-row" class="form-group" style="display: none;">
+          <label style="display: inline-flex; align-items: center; gap: 0.45rem; cursor: pointer; font-weight: 500;">
+            <input type="checkbox" id="clone-parts-checkbox" checked style="width: auto;">
+            Copy parts & peripherals from source workstation
+          </label>
         </div>
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" onclick="closeModal('workstation-modal')">Cancel</button>

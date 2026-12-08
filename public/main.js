@@ -52,6 +52,12 @@ window.closeModal = function(id) {
 
     if (id === 'workstation-modal') {
       document.getElementById('edit-comp-id').value = '';
+      const cloneFromInput = document.getElementById('clone-from-comp-id');
+      if (cloneFromInput) cloneFromInput.value = '';
+      const cloneRow = document.getElementById('clone-parts-row');
+      if (cloneRow) cloneRow.style.display = 'none';
+      const cloneCheckbox = document.getElementById('clone-parts-checkbox');
+      if (cloneCheckbox) cloneCheckbox.checked = true;
       document.getElementById('workstation-modal-title').innerText = 'Add Workstation';
       document.getElementById('add-workstation-form').reset();
     }
@@ -256,19 +262,22 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
-  // WORKSTATION FORM
+  // WORKSTATION FORM (ADD / EDIT / CLONE)
   const workstationForm = document.getElementById('add-workstation-form');
   if (workstationForm) {
     workstationForm.onsubmit = async (e) => {
       e.preventDefault();
       const editId = document.getElementById('edit-comp-id').value;
+      const cloneFromId = document.getElementById('clone-from-comp-id')?.value || '';
+      const shouldCopyParts = Boolean(document.getElementById('clone-parts-checkbox')?.checked);
+
       const payload = {
-        property_name: document.getElementById('prop-name').value,
-        property_code: document.getElementById('prop-code').value,
-        location: document.getElementById('prop-loc').value,
-        department: document.getElementById('prop-dept').value,
-        drp1: document.getElementById('prop-drp1').value,
-        drp2: document.getElementById('prop-drp2').value
+        property_name: document.getElementById('prop-name').value.trim(),
+        property_code: document.getElementById('prop-code').value.trim(),
+        location: document.getElementById('prop-loc').value.trim(),
+        department: document.getElementById('prop-dept').value.trim(),
+        drp1: document.getElementById('prop-drp1').value.trim(),
+        drp2: document.getElementById('prop-drp2').value.trim()
       };
 
       const url = editId ? `/api/computers/${editId}` : '/api/computers';
@@ -281,6 +290,33 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       if (res.status === 401 || res.status === 403) return alert('Admin access required.');
+      if (!res.ok) return alert('Failed to save workstation.');
+
+      if (!editId && cloneFromId && shouldCopyParts) {
+        const sourceComp = inventory.find(c => getId(c) === cloneFromId);
+        const partsToCopy = sourceComp?.parts || [];
+        if (partsToCopy.length > 0) {
+          const createdComp = await res.json();
+          const newCompId = getId(createdComp.data || createdComp);
+          if (newCompId) {
+            for (const part of partsToCopy) {
+              await fetch('/api/components', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  computer_id: newCompId,
+                  item_type: part.item_type || '',
+                  brand: part.brand || '',
+                  model: part.model || '',
+                  specs: part.specs || '',
+                  serial_number: part.serial_number || '',
+                  date_purchased: part.date_purchased || ''
+                })
+              });
+            }
+          }
+        }
+      }
 
       closeModal('workstation-modal');
       loadInventory();
@@ -1256,6 +1292,7 @@ function render(data) {
             </button>
           ` : ''}
           ${isAdmin() ? `
+            <button class="btn btn-sm btn-secondary" onclick="cloneWorkstation('${itemId}')">📑 Clone</button>
             <button class="btn btn-sm btn-warning" onclick="editWorkstation('${itemId}')">✏️ Edit</button>
             <button class="btn btn-sm btn-danger" onclick="deleteComp('${itemId}')">Delete Unit</button>
           ` : ''}
@@ -1288,7 +1325,7 @@ function render(data) {
   });
 }
 
-/* EDIT/OPEN HANDLERS */
+/* EDIT/OPEN/CLONE HANDLERS */
 function openPartModal(compId) { 
   if (!isAdmin()) return alert('Admin access required.');
   document.getElementById('part-id').value = '';
@@ -1310,12 +1347,42 @@ function openTechModal() {
   openModal('tech-modal'); 
 }
 
+function cloneWorkstation(id) {
+  if (!isAdmin()) return alert('Admin access required.');
+  const item = inventory.find(c => getId(c) === id);
+  if (!item) return;
+
+  document.getElementById('edit-comp-id').value = '';
+  const cloneFromInput = document.getElementById('clone-from-comp-id');
+  if (cloneFromInput) cloneFromInput.value = getId(item);
+
+  document.getElementById('prop-name').value = `${item.property_name || ''} Copy`.trim();
+  document.getElementById('prop-code').value = item.property_code ? `${item.property_code}-COPY` : '';
+  document.getElementById('prop-loc').value = item.location || '';
+  document.getElementById('prop-dept').value = item.department || '';
+  document.getElementById('prop-drp1').value = item.drp1 || '';
+  document.getElementById('prop-drp2').value = item.drp2 || '';
+
+  const cloneRow = document.getElementById('clone-parts-row');
+  const cloneCheckbox = document.getElementById('clone-parts-checkbox');
+  if (cloneRow) cloneRow.style.display = 'block';
+  if (cloneCheckbox) cloneCheckbox.checked = true;
+
+  document.getElementById('workstation-modal-title').innerText = `Clone Workstation (${item.property_name || 'Unit'})`;
+  openModal('workstation-modal');
+}
+
 function editWorkstation(id) {
   if (!isAdmin()) return alert('Admin access required.');
   const item = inventory.find(c => getId(c) === id);
   if (!item) return;
 
   document.getElementById('edit-comp-id').value = getId(item);
+  const cloneFromInput = document.getElementById('clone-from-comp-id');
+  if (cloneFromInput) cloneFromInput.value = '';
+  const cloneRow = document.getElementById('clone-parts-row');
+  if (cloneRow) cloneRow.style.display = 'none';
+
   document.getElementById('prop-name').value = item.property_name || '';
   document.getElementById('prop-code').value = item.property_code || '';
   document.getElementById('prop-loc').value = item.location || '';
