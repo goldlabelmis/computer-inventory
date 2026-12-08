@@ -4,6 +4,39 @@ let selectedPCId = 'ALL';
 let expandedCards = {};
 let currentUser = null;
 
+const PART_TYPE_ORDER = [
+  'cpu',
+  'motherboard',
+  'ram',
+  'ssd',
+  'hdd',
+  'case',
+  'monitor',
+  'keyboard',
+  'mouse',
+  'ups',
+  'printer'
+];
+
+function getPartTypeRank(itemType) {
+  const normalized = String(itemType || '').trim().toLowerCase();
+  if (normalized === 'storage') return PART_TYPE_ORDER.indexOf('ssd');
+  const idx = PART_TYPE_ORDER.indexOf(normalized);
+  return idx === -1 ? PART_TYPE_ORDER.length : idx;
+}
+
+function sortPartsByType(partsList) {
+  return [...(partsList || [])].sort((a, b) => {
+    const rankA = getPartTypeRank(a.item_type);
+    const rankB = getPartTypeRank(b.item_type);
+    if (rankA !== rankB) return rankA - rankB;
+    return (a.item_type || '').localeCompare(b.item_type || '', undefined, {
+      numeric: true,
+      sensitivity: 'base'
+    });
+  });
+}
+
 // GLOBAL MODAL CONTROLS
 window.openModal = function(id) { 
   const modal = document.getElementById(id);
@@ -1021,7 +1054,9 @@ function render(data) {
       }
     });
 
-    const partsRows = uniqueParts.map(p => {
+    const sortedParts = sortPartsByType(uniqueParts);
+
+    const partsRows = sortedParts.map(p => {
       const partId = getId(p);
       const brandModel = `${p.brand || ''} ${p.model || ''}`.trim();
       const specsAndSN = formatPartSpecsAndSN(p);
@@ -1156,9 +1191,23 @@ function editPart(compId, partId) {
   const part = (comp.parts || []).find(p => getId(p) === partId);
   if (!part) return;
 
+  const typeSelect = document.getElementById('part-type');
+  const partTypeVal = part.item_type || '';
+  if (typeSelect && partTypeVal) {
+    const exists = Array.from(typeSelect.options).some(
+      opt => opt.value.toLowerCase() === partTypeVal.toLowerCase()
+    );
+    if (!exists) {
+      const customOpt = document.createElement('option');
+      customOpt.value = partTypeVal;
+      customOpt.textContent = partTypeVal;
+      typeSelect.appendChild(customOpt);
+    }
+  }
+
   document.getElementById('part-id').value = getId(part);
   document.getElementById('part-comp-id').value = compId;
-  document.getElementById('part-type').value = part.item_type || '';
+  if (typeSelect) typeSelect.value = partTypeVal;
   document.getElementById('part-brand').value = part.brand || '';
   document.getElementById('part-model').value = part.model || '';
   document.getElementById('part-date').value = part.date_purchased || '';

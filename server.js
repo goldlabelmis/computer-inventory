@@ -10,6 +10,41 @@ const PORT = process.env.PORT || 3000;
 // Trust first proxy (Required for secure cookies on Render/Heroku/Vercel)
 app.set('trust proxy', 1);
 
+// Part Type Ordering Helpers
+const PART_TYPE_ORDER = [
+  'cpu',
+  'motherboard',
+  'ram',
+  'ssd',
+  'hdd',
+  'case',
+  'monitor',
+  'keyboard',
+  'mouse',
+  'ups',
+  'printer'
+];
+
+function getPartTypeRank(itemType) {
+  const normalized = String(itemType || '').trim().toLowerCase();
+  if (normalized === 'storage') return PART_TYPE_ORDER.indexOf('ssd');
+  if (normalized === 'casing') return PART_TYPE_ORDER.indexOf('case');
+  const idx = PART_TYPE_ORDER.indexOf(normalized);
+  return idx === -1 ? PART_TYPE_ORDER.length : idx;
+}
+
+function sortPartsByType(partsList) {
+  return [...(partsList || [])].sort((a, b) => {
+    const rankA = getPartTypeRank(a.item_type);
+    const rankB = getPartTypeRank(b.item_type);
+    if (rankA !== rankB) return rankA - rankB;
+    return String(a.item_type || '').localeCompare(String(b.item_type || ''), undefined, {
+      numeric: true,
+      sensitivity: 'base'
+    });
+  });
+}
+
 // 1. Connect to MongoDB Atlas
 const MONGO_URI = process.env.MONGO_URI || 'mongodb+srv://goldlabelmis_db_user:YOUR_ACTUAL_PASSWORD@cluster0.di3lhnm.mongodb.net/computer_inventory?retryWrites=true&w=majority';
 
@@ -170,7 +205,7 @@ app.get('/api/export/excel', requireAdmin, async (req, res) => {
       { header: 'Department', key: 'department', width: 10 },
       { header: 'DRP1', key: 'drp1', width: 12 },
       { header: 'DRP2', key: 'drp2', width: 12 },
-      { header: 'System Unit Components (CPU, RAM, Motherboard, SSD, HDD, Case)', key: 'system_components', width: 34 },
+      { header: 'System Unit Components (CPU, Motherboard, RAM, SSD, HDD, Case)', key: 'system_components', width: 34 },
       { header: 'Monitor', key: 'monitor', width: 22 },
       { header: 'Keyboard', key: 'keyboard', width: 22 },
       { header: 'Mouse', key: 'mouse', width: 22 },
@@ -218,10 +253,10 @@ app.get('/api/export/excel', requireAdmin, async (req, res) => {
     };
 
     computers.forEach((c, compIndex) => {
-      const parts = c.parts || [];
+      const parts = sortPartsByType(c.parts || []);
 
-      // Core system components
-      const systemTypes = ['cpu', 'ram', 'motherboard', 'ssd', 'hdd', 'case', 'casing', 'storage'];
+      // Core system components sorted in CPU -> Motherboard -> RAM -> SSD -> HDD -> Case order
+      const systemTypes = ['cpu', 'motherboard', 'ram', 'ssd', 'hdd', 'case', 'casing', 'storage'];
       const systemParts = parts.filter(p => systemTypes.includes((p.item_type || '').toLowerCase()));
       const systemComponentsSummary = systemParts.map(formatSystemComponent).join('\n');
 
