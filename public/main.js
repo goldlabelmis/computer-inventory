@@ -290,7 +290,18 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       if (res.status === 401 || res.status === 403) return alert('Admin access required.');
-      if (!res.ok) return alert('Failed to save workstation.');
+
+      if (!res.ok) {
+        let errDetail = '';
+        try {
+          const errData = await res.json();
+          errDetail = errData.error || errData.message || JSON.stringify(errData);
+        } catch {
+          errDetail = await res.text().catch(() => '');
+        }
+        console.error('Workstation save failed:', res.status, errDetail, payload);
+        return alert(`Failed to save workstation (${res.status})${errDetail ? `: ${errDetail}` : '.'}`);
+      }
 
       if (!editId && cloneFromId && shouldCopyParts) {
         const sourceComp = inventory.find(c => getId(c) === cloneFromId);
