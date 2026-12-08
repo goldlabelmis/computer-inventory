@@ -76,6 +76,27 @@
         </div>
       </div>
 
+      <!-- DEPARTMENT & LOCATION FILTERS + ACTIVE CHIPS -->
+      <div id="inventory-filter-bar" class="filter-bar">
+        <div class="filter-control">
+          <label for="department-filter">Department:</label>
+          <select id="department-filter" class="form-select">
+            <option value="ALL">All Departments</option>
+          </select>
+        </div>
+
+        <div class="filter-control">
+          <label for="location-filter">Location / Floor:</label>
+          <select id="location-filter" class="form-select">
+            <option value="ALL">All Locations</option>
+          </select>
+        </div>
+
+        <button type="button" id="clear-filters-btn" class="btn btn-secondary btn-sm" style="display: none;">✕ Clear Filters</button>
+
+        <div id="active-filter-chips" class="filter-chips-group"></div>
+      </div>
+
       <div id="inventory-list"></div>
     </main>
   </div>

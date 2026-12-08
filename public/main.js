@@ -1,6 +1,8 @@
 let inventory = [];
 let technicians = [];
 let selectedPCId = 'ALL';
+let selectedDepartment = 'ALL';
+let selectedLocation = 'ALL';
 let expandedCards = {};
 let currentUser = null;
 
@@ -85,6 +87,99 @@ function isAdmin() {
   return currentUser && currentUser.role === 'administrator';
 }
 
+function escapeHtmlText(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeHtmlAttr(str) {
+  return escapeHtmlText(str).replace(/"/g, '&quot;');
+}
+
+function populateInventoryFilters() {
+  const deptSelect = document.getElementById('department-filter');
+  const locSelect = document.getElementById('location-filter');
+
+  const departments = Array.from(new Set(
+    inventory.map(item => (item.department || '').trim()).filter(Boolean)
+  )).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+
+  const locations = Array.from(new Set(
+    inventory.map(item => (item.location || '').trim()).filter(Boolean)
+  )).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+
+  if (selectedDepartment !== 'ALL' && !departments.includes(selectedDepartment)) {
+    selectedDepartment = 'ALL';
+  }
+  if (selectedLocation !== 'ALL' && !locations.includes(selectedLocation)) {
+    selectedLocation = 'ALL';
+  }
+
+  if (deptSelect) {
+    deptSelect.innerHTML = `<option value="ALL">All Departments</option>` +
+      departments.map(dept => `<option value="${escapeHtmlAttr(dept)}">${escapeHtmlText(dept)}</option>`).join('');
+    deptSelect.value = selectedDepartment;
+  }
+
+  if (locSelect) {
+    locSelect.innerHTML = `<option value="ALL">All Locations</option>` +
+      locations.map(loc => `<option value="${escapeHtmlAttr(loc)}">${escapeHtmlText(loc)}</option>`).join('');
+    locSelect.value = selectedLocation;
+  }
+
+  renderActiveFilterChips();
+}
+
+function renderActiveFilterChips() {
+  const chipsContainer = document.getElementById('active-filter-chips');
+  const clearBtn = document.getElementById('clear-filters-btn');
+  const query = (document.getElementById('search-input')?.value || '').trim();
+  if (!chipsContainer) return;
+
+  const chips = [];
+  if (selectedDepartment !== 'ALL') {
+    chips.push(`
+      <span class="filter-chip">
+        Dept: ${escapeHtmlText(selectedDepartment)}
+        <button type="button" title="Remove department filter" onclick="clearDepartmentFilter()">×</button>
+      </span>
+    `);
+  }
+  if (selectedLocation !== 'ALL') {
+    chips.push(`
+      <span class="filter-chip">
+        Location: ${escapeHtmlText(selectedLocation)}
+        <button type="button" title="Remove location filter" onclick="clearLocationFilter()">×</button>
+      </span>
+    `);
+  }
+
+  chipsContainer.innerHTML = chips.join('');
+  if (clearBtn) {
+    clearBtn.style.display = (chips.length > 0 || query.length > 0) ? 'inline-flex' : 'none';
+  }
+}
+
+window.clearDepartmentFilter = function() {
+  selectedDepartment = 'ALL';
+  filterData();
+};
+
+window.clearLocationFilter = function() {
+  selectedLocation = 'ALL';
+  filterData();
+};
+
+function resetInventoryFilters() {
+  selectedDepartment = 'ALL';
+  selectedLocation = 'ALL';
+  const searchInput = document.getElementById('search-input');
+  if (searchInput) searchInput.value = '';
+  filterData();
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   // DISABLE AUTOCOMPLETE & PREVENT PASSWORD AUTOFILL SITE-WIDE
   const applyAutofillProtections = () => {
@@ -118,6 +213,20 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   document.getElementById('search-input')?.addEventListener('input', () => filterData());
+
+  document.getElementById('department-filter')?.addEventListener('change', (e) => {
+    selectedDepartment = e.target.value || 'ALL';
+    filterData();
+  });
+
+  document.getElementById('location-filter')?.addEventListener('change', (e) => {
+    selectedLocation = e.target.value || 'ALL';
+    filterData();
+  });
+
+  document.getElementById('clear-filters-btn')?.addEventListener('click', () => {
+    resetInventoryFilters();
+  });
 
   // LOGIN FORM
   const loginForm = document.getElementById('login-form');
@@ -905,6 +1014,7 @@ async function handleSpreadsheetImport(e) {
 async function loadInventory() {
   const res = await fetch('/api/inventory');
   inventory = await res.json();
+  populateInventoryFilters();
   renderSidebar();
   filterData();
   calculateLocalStats();
@@ -994,21 +1104,54 @@ function filterByPC(id) {
 
 function filterData() {
   const queryInput = document.getElementById('search-input');
-  const query = queryInput ? queryInput.value.toLowerCase() : '';
+  const query = queryInput ? queryInput.value.toLowerCase().trim() : '';
   let filtered = inventory;
 
   if (selectedPCId !== 'ALL') {
     filtered = filtered.filter(i => getId(i) == selectedPCId);
   }
 
-  if (query) {
-    filtered = filtered.filter(i => 
-      (i.property_code || '').toLowerCase().includes(query) || 
-      (i.property_name || '').toLowerCase().includes(query) || 
-      (i.location || '').toLowerCase().includes(query) ||
-      (i.department || '').toLowerCase().includes(query)
-    );
+  if (selectedDepartment !== 'ALL') {
+    filtered = filtered.filter(i => (i.department || '').trim() === selectedDepartment);
   }
+
+  if (selectedLocation !== 'ALL') {
+    filtered = filtered.filter(i => (i.location || '').trim() === selectedLocation);
+  }
+
+  if (query) {
+    filtered = filtered.filter(i => {
+      const matchesPC =
+        (i.property_code || '').toLowerCase().includes(query) ||
+        (i.property_name || '').toLowerCase().includes(query) ||
+        (i.location || '').toLowerCase().includes(query) ||
+        (i.department || '').toLowerCase().includes(query) ||
+        (i.drp1 || '').toLowerCase().includes(query) ||
+        (i.drp2 || '').toLowerCase().includes(query);
+
+      const matchesPart = (i.parts || []).some(p =>
+        (p.item_type || '').toLowerCase().includes(query) ||
+        (p.brand || '').toLowerCase().includes(query) ||
+        (p.model || '').toLowerCase().includes(query) ||
+        (p.specs || '').toLowerCase().includes(query) ||
+        (p.serial_number || '').toLowerCase().includes(query)
+      );
+
+      const matchesRepair = (i.history || []).some(h =>
+        (h.item || '').toLowerCase().includes(query) ||
+        (h.description || '').toLowerCase().includes(query) ||
+        (h.remarks || '').toLowerCase().includes(query)
+      );
+
+      return matchesPC || matchesPart || matchesRepair;
+    });
+  }
+
+  const deptSelect = document.getElementById('department-filter');
+  const locSelect = document.getElementById('location-filter');
+  if (deptSelect) deptSelect.value = selectedDepartment;
+  if (locSelect) locSelect.value = selectedLocation;
+  renderActiveFilterChips();
 
   filtered.sort((a, b) => 
     (a.property_name || '').localeCompare(b.property_name || '', undefined, { numeric: true, sensitivity: 'base' })
@@ -1241,6 +1384,7 @@ function refreshAfterLocalMutation() {
   if (selectedPCId !== 'ALL' && !inventory.some(c => getId(c) === String(selectedPCId))) {
     selectedPCId = 'ALL';
   }
+  populateInventoryFilters();
   renderSidebar();
   filterData();
   calculateLocalStats();
