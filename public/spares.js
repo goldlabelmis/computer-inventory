@@ -3,6 +3,7 @@ const SPARES_API_URL = '/api/spares';
 const AUTH_KEY = 'is_admin_logged_in';
 const DEFAULT_PERIPHERALS = ['Power Cord', 'SATA Cable', 'Printer Cord'];
 const CUSTOM_PERIPHERALS_KEY = 'custom_peripheral_types';
+const INK_COLOR_ORDER = ['black', 'cyan', 'magenta', 'yellow'];
 
 let sparePartsList = [];
 let currentCategory = 'ALL';
@@ -170,6 +171,56 @@ function handlePeripheralSelectChange() {
   }
 }
 
+// Ink & Spare Parts Sorting Helpers
+function getInkColorRank(color) {
+  const normalized = String(color || '').trim().toLowerCase();
+  const idx = INK_COLOR_ORDER.indexOf(normalized);
+  return idx === -1 ? INK_COLOR_ORDER.length : idx;
+}
+
+function isInkSpare(item) {
+  return String(item.type || '').trim().toLowerCase() === 'ink';
+}
+
+function getSpareBrandModel(item) {
+  return `${item.brand || ''} ${item.model || ''}`.trim();
+}
+
+function sortSpareParts(items) {
+  return [...(items || [])].sort((a, b) => {
+    const aIsInk = isInkSpare(a);
+    const bIsInk = isInkSpare(b);
+
+    // Keep Ink items together so brands/models aren't split by other spare types
+    if (aIsInk !== bIsInk) return aIsInk ? -1 : 1;
+
+    if (aIsInk && bIsInk) {
+      // 1. Group by Brand & Model first (e.g., Canon 70 grouped, Epson 664 grouped)
+      const brandModelCompare = getSpareBrandModel(a).localeCompare(getSpareBrandModel(b), undefined, {
+        numeric: true,
+        sensitivity: 'base'
+      });
+      if (brandModelCompare !== 0) return brandModelCompare;
+
+      // 2. Order colors: Black -> Cyan -> Magenta -> Yellow
+      const colorRankA = getInkColorRank(a.color);
+      const colorRankB = getInkColorRank(b.color);
+      if (colorRankA !== colorRankB) return colorRankA - colorRankB;
+    }
+
+    const typeCompare = String(a.type || '').localeCompare(String(b.type || ''), undefined, {
+      numeric: true,
+      sensitivity: 'base'
+    });
+    if (typeCompare !== 0) return typeCompare;
+
+    return getSpareBrandModel(a).localeCompare(getSpareBrandModel(b), undefined, {
+      numeric: true,
+      sensitivity: 'base'
+    });
+  });
+}
+
 // Render Cards Dynamic View
 function renderSpareCards(dataToRender = getFilteredData()) {
   const container = document.getElementById('spare-parts-container');
@@ -177,7 +228,9 @@ function renderSpareCards(dataToRender = getFilteredData()) {
 
   container.innerHTML = '';
 
-  if (dataToRender.length === 0) {
+  const sortedData = sortSpareParts(dataToRender);
+
+  if (sortedData.length === 0) {
     container.innerHTML = `
       <div class="device-card">
         <p style="color: var(--text-muted, #6c757d); text-align: center; margin: 0;">No spare parts found.</p>
@@ -185,7 +238,7 @@ function renderSpareCards(dataToRender = getFilteredData()) {
     return;
   }
 
-  dataToRender.forEach(item => {
+  sortedData.forEach(item => {
     const card = document.createElement('div');
     card.className = 'device-card';
 
@@ -565,8 +618,8 @@ function updateAnalytics() {
       .reduce((acc, curr) => acc + (parseFloat(curr.quantity) || 0), 0);
 
     const blackTotal = sumColor('Black');
-    const magentaTotal = sumColor('Magenta');
     const cyanTotal = sumColor('Cyan');
+    const magentaTotal = sumColor('Magenta');
     const yellowTotal = sumColor('Yellow');
 
     dashboard.innerHTML = `
@@ -574,13 +627,13 @@ function updateAnalytics() {
         <div class="stat-title">⚫ Black Ink</div>
         <div class="stat-value">${blackTotal} <span style="font-size: 1rem; font-weight: normal;">Bottle(s)</span></div>
       </div>
-      <div class="stat-card card-amber">
-        <div class="stat-title">🔴 Magenta Ink</div>
-        <div class="stat-value">${magentaTotal} <span style="font-size: 1rem; font-weight: normal;">Bottle(s)</span></div>
-      </div>
       <div class="stat-card card-green">
         <div class="stat-title">🔵 Cyan Ink</div>
         <div class="stat-value">${cyanTotal} <span style="font-size: 1rem; font-weight: normal;">Bottle(s)</span></div>
+      </div>
+      <div class="stat-card card-amber">
+        <div class="stat-title">🔴 Magenta Ink</div>
+        <div class="stat-value">${magentaTotal} <span style="font-size: 1rem; font-weight: normal;">Bottle(s)</span></div>
       </div>
       <div class="stat-card card-purple">
         <div class="stat-title">🟡 Yellow Ink</div>
@@ -612,7 +665,6 @@ function updateAnalytics() {
       </div>
     `;
   } else {
-    // Fallback if individual elements exist without a parent container element
     const total = sparePartsList.length;
     const available = sparePartsList.filter(i => i.status === 'Available').length;
     const inUse = sparePartsList.filter(i => i.status === 'In Use').length;
@@ -641,7 +693,6 @@ function toggleFormFieldsForType() {
 
   const selectedType = (typeSelect?.value || '').toLowerCase();
 
-  // Reset defaults
   if (colorGroup) colorGroup.style.display = 'none';
   if (peripheralGroup) peripheralGroup.style.display = 'none';
   if (brandGroup) brandGroup.style.display = 'block';
@@ -713,6 +764,31 @@ function setupEventListeners() {
   if (refillForm) {
     refillForm.addEventListener('submit', handleRefillSubmit);
   }
+
+  window.addEventListener('click', (e) => {
+    if (e.target.classList.contains('modal')) {
+      e.target.classList.remove('active');
+    }
+  });
+}
+
+// Modal Helpers
+function openModal(id) {
+  const modal = document.getElementById(id);
+  if (modal) modal.classList.add('active');
+}
+
+function closeModal(id) {
+  const modal = document.getElementById(id);
+  if (modal) modal.classList.remove('active');
+}
+
+function escapeHTML(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 // Open Add Modal
@@ -785,68 +861,61 @@ async function handleSaveSpare(e) {
     }
   }
 
+  const rawQty = parseFloat(document.getElementById('spare-quantity')?.value);
+  const existingItem = id ? sparePartsList.find(i => i.id === id) : null;
+
   const payload = {
     item_type: typeVal,
-    brand: isPeripheral ? '' : document.getElementById('spare-brand').value,
-    model: isPeripheral ? '' : document.getElementById('spare-model').value,
+    brand: isPeripheral ? '' : document.getElementById('spare-brand').value.trim(),
+    model: isPeripheral ? '' : document.getElementById('spare-model').value.trim(),
     status: document.getElementById('spare-status').value,
     color: isInk ? document.getElementById('spare-color').value : '',
     peripheral_type: peripheralTypeVal,
-    quantity: (isInk || isPeripheral || isHardwareWithQty) ? parseFloat(document.getElementById('spare-quantity').value) || 1 : 1,
-    specs: (isInk || isPeripheral) ? '' : document.getElementById('spare-specs').value,
-    serial_number: (isInk || isPeripheral) ? '' : document.getElementById('spare-serial').value
+    quantity: (isInk || isPeripheral || isHardwareWithQty)
+      ? (Number.isNaN(rawQty) ? 1 : rawQty)
+      : 1,
+    serial_number: (!isInk && !isPeripheral) ? (document.getElementById('spare-serial')?.value.trim() || '') : '',
+    specs: (!isInk && !isPeripheral) ? (document.getElementById('spare-specs')?.value.trim() || '') : '',
+    refillHistory: existingItem?.refillHistory || []
   };
 
-  try {
-    const url = id ? `${SPARES_API_URL}/${id}` : SPARES_API_URL;
-    const method = id ? 'PUT' : 'POST';
+  const url = id ? `${SPARES_API_URL}/${id}` : SPARES_API_URL;
+  const method = id ? 'PUT' : 'POST';
 
+  try {
     const res = await fetch(url, {
-      method: method,
+      method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
 
     if (res.ok) {
-      await loadSpareParts();
       closeModal('spare-modal');
+      await loadSpareParts();
     } else {
-      const err = await res.json();
-      alert(`Error saving item: ${err.error || 'Server error'}`);
+      const errData = await res.json().catch(() => ({}));
+      alert(`Failed to save spare part: ${errData.error || res.statusText || 'Server error'}`);
     }
   } catch (err) {
-    console.error('Save Spare Error:', err);
-    alert('Failed to save spare item.');
+    console.error('Save Spare Part Error:', err);
+    alert('Network error while saving spare part.');
   }
 }
 
-// Delete Item
+// Delete Spare Part
 async function deleteSparePart(id) {
-  if (confirm('Are you sure you want to delete this spare part unit?')) {
-    try {
-      const res = await fetch(`${SPARES_API_URL}/${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        await loadSpareParts();
-      } else {
-        alert('Failed to delete item from server.');
-      }
-    } catch (err) {
-      console.error('Delete Spare Error:', err);
+  if (!confirm('Are you sure you want to delete this spare part?')) return;
+
+  try {
+    const res = await fetch(`${SPARES_API_URL}/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      await loadSpareParts();
+    } else {
+      const errData = await res.json().catch(() => ({}));
+      alert(`Failed to delete spare part: ${errData.error || res.statusText || 'Server error'}`);
     }
+  } catch (err) {
+    console.error('Delete Spare Part Error:', err);
+    alert('Network error while deleting spare part.');
   }
-}
-
-// Helper Functions
-function openModal(modalId) {
-  document.getElementById(modalId)?.classList.add('active');
-}
-
-function closeModal(modalId) {
-  document.getElementById(modalId)?.classList.remove('active');
-}
-
-function escapeHTML(str) {
-  return String(str || '').replace(/[&<>"']/g, m => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  })[m]);
 }

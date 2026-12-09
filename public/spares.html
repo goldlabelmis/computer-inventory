@@ -65,19 +65,19 @@
           <span class="icon">💧</span>
           <span class="label">Ink</span>
         </li>
-        <!-- INK SUBCATEGORIES -->
+        <!-- INK SUBCATEGORIES (BLACK -> CYAN -> MAGENTA -> YELLOW) -->
         <ul class="sub-category-list" style="padding-left: 20px; list-style: none;">
           <li onclick="filterInkColor('Black', this)" class="sub-item">
             <span class="icon">⚫</span>
             <span class="label">Black Ink</span>
           </li>
-          <li onclick="filterInkColor('Magenta', this)" class="sub-item">
-            <span class="icon">🔴</span>
-            <span class="label">Magenta Ink</span>
-          </li>
           <li onclick="filterInkColor('Cyan', this)" class="sub-item">
             <span class="icon">🔵</span>
             <span class="label">Cyan Ink</span>
+          </li>
+          <li onclick="filterInkColor('Magenta', this)" class="sub-item">
+            <span class="icon">🔴</span>
+            <span class="label">Magenta Ink</span>
           </li>
           <li onclick="filterInkColor('Yellow', this)" class="sub-item">
             <span class="icon">🟡</span>
@@ -161,14 +161,14 @@
           </div>
         </div>
 
-        <!-- CONDITIONAL INK COLOR FIELD -->
+        <!-- CONDITIONAL INK COLOR FIELD (BLACK -> CYAN -> MAGENTA -> YELLOW) -->
         <div class="form-group" id="ink-color-group" style="display: none;">
           <label>Ink Color</label>
           <select id="spare-color" class="form-select">
             <option value="">Select Color...</option>
             <option value="Black">Black</option>
-            <option value="Magenta">Magenta</option>
             <option value="Cyan">Cyan</option>
+            <option value="Magenta">Magenta</option>
             <option value="Yellow">Yellow</option>
           </select>
         </div>
