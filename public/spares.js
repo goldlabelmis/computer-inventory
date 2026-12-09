@@ -1,8 +1,9 @@
 // Local Storage Backup & API Endpoint Configuration
 const SPARES_API_URL = '/api/spares';
 const AUTH_KEY = 'is_admin_logged_in';
-const DEFAULT_PERIPHERALS = ['Power Cord', 'SATA Cable', 'Printer Cord'];
+const DEFAULT_PERIPHERALS = [];
 const CUSTOM_PERIPHERALS_KEY = 'custom_peripheral_types';
+const DELETED_PERIPHERALS_KEY = 'deleted_peripheral_types';
 const INK_COLOR_ORDER = ['black', 'cyan', 'magenta', 'yellow'];
 
 let sparePartsList = [];
@@ -73,12 +74,32 @@ function saveCustomPeripherals(list) {
   localStorage.setItem(CUSTOM_PERIPHERALS_KEY, JSON.stringify(list));
 }
 
+function getDeletedPeripherals() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DELETED_PERIPHERALS_KEY) || '[]');
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDeletedPeripherals(list) {
+  localStorage.setItem(DELETED_PERIPHERALS_KEY, JSON.stringify(list));
+}
+
 function refreshPeripheralSelectOptions(selectedValue = '') {
   const select = document.getElementById('peripheral-select');
   if (!select) return;
 
+  const deletedSet = new Set(getDeletedPeripherals().map(d => d.toLowerCase()));
   const customList = getCustomPeripherals();
-  const allOptions = [...DEFAULT_PERIPHERALS];
+  const allOptions = [];
+
+  DEFAULT_PERIPHERALS.forEach(name => {
+    if (!deletedSet.has(name.toLowerCase()) && !allOptions.some(opt => opt.toLowerCase() === name.toLowerCase())) {
+      allOptions.push(name);
+    }
+  });
 
   customList.forEach(name => {
     if (!allOptions.some(opt => opt.toLowerCase() === name.toLowerCase())) {
@@ -93,9 +114,7 @@ function refreshPeripheralSelectOptions(selectedValue = '') {
   select.innerHTML = `<option value="">Select Peripheral...</option>` +
     allOptions.map(opt => `<option value="${escapeHTML(opt)}">${escapeHTML(opt)}</option>`).join('');
 
-  if (selectedValue) {
-    select.value = selectedValue;
-  }
+  select.value = selectedValue || '';
 }
 
 function toggleCustomPeripheralInput(forceState = null) {
@@ -117,7 +136,7 @@ function toggleCustomPeripheralInput(forceState = null) {
 function addCustomPeripheralToSelect() {
   const customInput = document.getElementById('peripheral-custom-input');
   const select = document.getElementById('peripheral-select');
-  if (!customInput || !select) return;
+  if (!customInput || !select) return false;
 
   const newName = customInput.value.trim();
   if (!newName) {
@@ -125,19 +144,17 @@ function addCustomPeripheralToSelect() {
     return false;
   }
 
-  const existingDefault = DEFAULT_PERIPHERALS.find(p => p.toLowerCase() === newName.toLowerCase());
-  const finalName = existingDefault || newName;
+  const updatedDeleted = getDeletedPeripherals().filter(d => d.toLowerCase() !== newName.toLowerCase());
+  saveDeletedPeripherals(updatedDeleted);
 
-  if (!existingDefault) {
-    const customList = getCustomPeripherals();
-    if (!customList.some(p => p.toLowerCase() === newName.toLowerCase())) {
-      customList.push(newName);
-      saveCustomPeripherals(customList);
-    }
+  const customList = getCustomPeripherals();
+  if (!customList.some(p => p.toLowerCase() === newName.toLowerCase())) {
+    customList.push(newName);
+    saveCustomPeripherals(customList);
   }
 
-  refreshPeripheralSelectOptions(finalName);
-  select.value = finalName;
+  refreshPeripheralSelectOptions(newName);
+  select.value = newName;
   toggleCustomPeripheralInput(false);
   return true;
 }
@@ -148,11 +165,7 @@ function deleteSelectedPeripheralOption() {
 
   const currentVal = select.value;
   if (!currentVal) {
-    return alert('Please select a custom peripheral option to delete.');
-  }
-
-  if (DEFAULT_PERIPHERALS.some(p => p.toLowerCase() === currentVal.toLowerCase())) {
-    return alert(`"${currentVal}" is a default peripheral and cannot be deleted.`);
+    return alert('Please select a peripheral option to delete.');
   }
 
   if (!confirm(`Delete "${currentVal}" from the Peripheral Type list?`)) return;
@@ -161,6 +174,13 @@ function deleteSelectedPeripheralOption() {
     p => p.toLowerCase() !== currentVal.toLowerCase()
   );
   saveCustomPeripherals(updatedCustom);
+
+  const deletedList = getDeletedPeripherals();
+  if (!deletedList.some(d => d.toLowerCase() === currentVal.toLowerCase())) {
+    deletedList.push(currentVal);
+    saveDeletedPeripherals(deletedList);
+  }
+
   refreshPeripheralSelectOptions('');
 }
 
@@ -271,12 +291,10 @@ function renderSpareCards(dataToRender = getFilteredData()) {
       ? `<span class="badge badge-info" style="background-color: ${inkBgColor}; color: #ffffff; font-weight: bold; margin-left: 5px; ${textShadowStyle}">${escapeHTML(item.color)}</span>` 
       : '';
 
-    const peripheralBadge = isPeripheral && item.peripheralType
-      ? `<span class="badge badge-info" style="background-color: #3a86ff; color: #ffffff; font-weight: bold; margin-left: 5px;">${escapeHTML(item.peripheralType)}</span>`
-      : '';
-
+    const peripheralLabel = item.peripheralType ? escapeHTML(item.peripheralType) : 'N/A';
+    const typeDisplayText = isPeripheral ? peripheralLabel : escapeHTML(item.type);
     const brandModelText = isPeripheral
-      ? (item.peripheralType ? escapeHTML(item.peripheralType) : 'Peripheral')
+      ? peripheralLabel
       : (`${escapeHTML(item.brand)} ${escapeHTML(item.model)}`.trim() || 'N/A');
 
     // Dynamic Columns
@@ -316,7 +334,7 @@ function renderSpareCards(dataToRender = getFilteredData()) {
 
     card.innerHTML = `
       <div class="device-meta" style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-        <div class="meta-item"><label>TYPE</label><span>${escapeHTML(item.type)} ${colorBadge}${peripheralBadge}</span></div>
+        <div class="meta-item"><label>TYPE</label><span>${typeDisplayText} ${colorBadge}</span></div>
         <div class="meta-item"><label>${isPeripheral ? 'PERIPHERAL' : 'BRAND & MODEL'}</label><span>${brandModelText}</span></div>
         ${detailColumns}
         <div class="card-actions admin-only" style="display: flex; gap: 8px; align-items: center;">

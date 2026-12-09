@@ -184,9 +184,6 @@
           </div>
           <select id="peripheral-select" class="form-select" onchange="handlePeripheralSelectChange()">
             <option value="">Select Peripheral...</option>
-            <option value="Power Cord">Power Cord</option>
-            <option value="SATA Cable">SATA Cable</option>
-            <option value="Printer Cord">Printer Cord</option>
           </select>
           <div id="custom-peripheral-row" style="display: none; margin-top: 0.5rem; gap: 6px;">
             <input type="text" id="peripheral-custom-input" placeholder="Enter custom peripheral name..." style="flex: 1;" onkeydown="if (event.key === 'Enter') { event.preventDefault(); addCustomPeripheralToSelect(); }">
