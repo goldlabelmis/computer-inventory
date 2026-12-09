@@ -25,19 +25,23 @@ async function loadSpareParts() {
     const response = await fetch(SPARES_API_URL);
     if (response.ok) {
       const data = await response.json();
-      sparePartsList = data.map(item => ({
-        id: item._id,
-        type: item.item_type || item.type,
-        brand: item.brand || '',
-        model: item.model || '',
-        specs: item.specs || '',
-        serial: item.serial_number || item.serial || '',
-        color: item.color || '',
-        peripheralType: item.peripheral_type || item.peripheralType || '',
-        quantity: item.quantity !== undefined ? item.quantity : 1,
-        status: item.status || 'Available',
-        refillHistory: item.refillHistory || []
-      }));
+      sparePartsList = data.map(item => {
+        const rawType = item.item_type || item.type || '';
+        const isPeriph = rawType.toLowerCase() === 'peripherals';
+        return {
+          id: item._id,
+          type: rawType,
+          brand: item.brand || '',
+          model: item.model || '',
+          specs: item.specs || '',
+          serial: item.serial_number || item.serial || '',
+          color: item.color || '',
+          peripheralType: item.peripheral_type || item.peripheralType || (isPeriph ? (item.model || item.specs || '') : ''),
+          quantity: item.quantity !== undefined ? item.quantity : 1,
+          status: item.status || 'Available',
+          refillHistory: item.refillHistory || []
+        };
+      });
     } else {
       console.warn('Backend API unavailable. Falling back to local state.');
     }
@@ -292,7 +296,7 @@ function renderSpareCards(dataToRender = getFilteredData()) {
       : '';
 
     const peripheralLabel = item.peripheralType ? escapeHTML(item.peripheralType) : 'N/A';
-    const typeDisplayText = isPeripheral ? peripheralLabel : escapeHTML(item.type);
+    const typeDisplayText = escapeHTML(item.type || 'N/A');
     const brandModelText = isPeripheral
       ? peripheralLabel
       : (`${escapeHTML(item.brand)} ${escapeHTML(item.model)}`.trim() || 'N/A');
@@ -335,7 +339,7 @@ function renderSpareCards(dataToRender = getFilteredData()) {
     card.innerHTML = `
       <div class="device-meta" style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
         <div class="meta-item"><label>TYPE</label><span>${typeDisplayText} ${colorBadge}</span></div>
-        <div class="meta-item"><label>${isPeripheral ? 'PERIPHERAL' : 'BRAND & MODEL'}</label><span>${brandModelText}</span></div>
+        <div class="meta-item"><label>${isPeripheral ? 'PERIPHERAL TYPE' : 'BRAND & MODEL'}</label><span>${brandModelText}</span></div>
         ${detailColumns}
         <div class="card-actions admin-only" style="display: flex; gap: 8px; align-items: center;">
           <button class="btn btn-warning btn-sm" style="background-color: #fca311; border: none; color: white;" onclick="editSparePart('${item.id}')">✏️ Edit</button>
@@ -884,8 +888,8 @@ async function handleSaveSpare(e) {
 
   const payload = {
     item_type: typeVal,
-    brand: isPeripheral ? '' : document.getElementById('spare-brand').value.trim(),
-    model: isPeripheral ? '' : document.getElementById('spare-model').value.trim(),
+    brand: isPeripheral ? 'Peripherals' : document.getElementById('spare-brand').value.trim(),
+    model: isPeripheral ? peripheralTypeVal : document.getElementById('spare-model').value.trim(),
     status: document.getElementById('spare-status').value,
     color: isInk ? document.getElementById('spare-color').value : '',
     peripheral_type: peripheralTypeVal,
