@@ -1602,14 +1602,45 @@ function getCurrentlyFilteredWorkstations() {
   );
 }
 
+function formatPartForQr(part) {
+  const typeLabel = (part.item_type || 'Part').trim();
+  const brand = cleanParsedValue(part.brand);
+  const model = cleanParsedValue(part.model);
+  const specs = cleanParsedValue(part.specs);
+  const sn = cleanParsedValue(part.serial_number);
+
+  const brandModel = [brand, model].filter(Boolean).join(' ');
+  const details = [brandModel, specs, sn ? `SN:${sn}` : ''].filter(Boolean).join(' | ');
+
+  return `${typeLabel}: ${details || 'N/A'}`;
+}
+
 function buildQrPayloadText(unit) {
-  return [
+  const headerLines = [
     '168 PROPERTY TAG',
     `Code: ${unit.property_code || 'N/A'}`,
     `Name: ${unit.property_name || 'N/A'}`,
     `Dept: ${unit.department || 'N/A'}`,
     `Loc: ${unit.location || 'N/A'}`
-  ].join('\n');
+  ];
+
+  const uniqueParts = [];
+  const seenPartKeys = new Set();
+  (unit.parts || []).forEach(p => {
+    const key = `${p.item_type || ''}|${p.brand || ''}|${p.model || ''}|${cleanParsedValue(p.specs)}|${cleanParsedValue(p.serial_number)}`.toLowerCase();
+    if (!seenPartKeys.has(key)) {
+      seenPartKeys.add(key);
+      uniqueParts.push(p);
+    }
+  });
+
+  const sortedParts = sortPartsByType(uniqueParts);
+  if (!sortedParts.length) {
+    return [...headerLines, 'Specs: None recorded'].join('\n');
+  }
+
+  const specLines = ['--- SPECS ---', ...sortedParts.map(formatPartForQr)];
+  return [...headerLines, ...specLines].join('\n');
 }
 
 function openLabelPrintModal(singleCompId = null) {
@@ -1691,7 +1722,7 @@ function renderLabelPreviewGrid() {
         height: qrSize,
         colorDark: '#0f172a',
         colorLight: '#ffffff',
-        correctLevel: QRCode.CorrectLevel.M
+        correctLevel: QRCode.CorrectLevel.L
       });
     }
   });
