@@ -5,6 +5,7 @@ let selectedDepartment = 'ALL';
 let selectedLocation = 'ALL';
 let expandedCards = {};
 let currentUser = null;
+let currentLabelUnits = [];
 
 const PART_TYPE_ORDER = [
   'cpu',
@@ -75,6 +76,11 @@ window.closeModal = function(id) {
       document.getElementById('import-inventory-form')?.reset();
       const statusBox = document.getElementById('import-status-box');
       if (statusBox) statusBox.innerText = '';
+    }
+    if (id === 'label-print-modal') {
+      const preview = document.getElementById('label-print-preview');
+      if (preview) preview.innerHTML = '';
+      currentLabelUnits = [];
     }
   }
 };
@@ -303,34 +309,44 @@ document.addEventListener('DOMContentLoaded', () => {
         return alert(`Failed to save workstation (${res.status})${errDetail ? `: ${errDetail}` : '.'}`);
       }
 
+      const createdPayload = !editId ? await res.clone().json().catch(() => null) : null;
+      const newCompObj = createdPayload ? (createdPayload.data || createdPayload) : null;
+      const newCompId = getId(newCompObj);
+
       if (!editId && cloneFromId && shouldCopyParts) {
         const sourceComp = inventory.find(c => getId(c) === cloneFromId);
         const partsToCopy = sourceComp?.parts || [];
-        if (partsToCopy.length > 0) {
-          const createdComp = await res.json();
-          const newCompId = getId(createdComp.data || createdComp);
-          if (newCompId) {
-            for (const part of partsToCopy) {
-              await fetch('/api/components', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  computer_id: newCompId,
-                  item_type: part.item_type || '',
-                  brand: part.brand || '',
-                  model: part.model || '',
-                  specs: part.specs || '',
-                  serial_number: part.serial_number || '',
-                  date_purchased: part.date_purchased || ''
-                })
-              });
-            }
+        if (partsToCopy.length > 0 && newCompId) {
+          for (const part of partsToCopy) {
+            await fetch('/api/components', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                computer_id: newCompId,
+                item_type: part.item_type || '',
+                brand: part.brand || '',
+                model: part.model || '',
+                specs: part.specs || '',
+                serial_number: part.serial_number || '',
+                date_purchased: part.date_purchased || ''
+              })
+            });
           }
         }
       }
 
       closeModal('workstation-modal');
-      loadInventory();
+      await loadInventory();
+
+      if (!editId) {
+        const savedUnit = inventory.find(c =>
+          (newCompId && getId(c) === newCompId) ||
+          (c.property_code || '').toLowerCase() === payload.property_code.toLowerCase()
+        );
+        if (savedUnit && confirm(`Workstation "${savedUnit.property_name}" saved! Print its QR property sticker now?`)) {
+          openLabelPrintModal(getId(savedUnit));
+        }
+      }
     };
   }
 
@@ -1302,6 +1318,7 @@ function render(data) {
               ${isExpanded ? 'Hide Details' : 'Show Details'}
             </button>
           ` : ''}
+          <button class="btn btn-sm btn-outline" onclick="openLabelPrintModal('${itemId}')" title="Print QR Property Sticker">🏷️ Label</button>
           ${isAdmin() ? `
             <button class="btn btn-sm btn-secondary" onclick="cloneWorkstation('${itemId}')">📑 Clone</button>
             <button class="btn btn-sm btn-warning" onclick="editWorkstation('${itemId}')">✏️ Edit</button>
@@ -1555,4 +1572,192 @@ async function deleteRepair(id) {
     history: (comp.history || []).filter(h => getId(h) !== id)
   }));
   refreshAfterLocalMutation();
+}
+
+/* QR / PROPERTY LABEL PRINT VIEW */
+function getCurrentlyFilteredWorkstations() {
+  const query = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
+  let filtered = [...inventory];
+
+  if (selectedPCId !== 'ALL') {
+    filtered = filtered.filter(i => getId(i) == selectedPCId);
+  }
+  if (selectedDepartment !== 'ALL') {
+    filtered = filtered.filter(i => (i.department || '').trim() === selectedDepartment);
+  }
+  if (selectedLocation !== 'ALL') {
+    filtered = filtered.filter(i => (i.location || '').trim() === selectedLocation);
+  }
+  if (query) {
+    filtered = filtered.filter(i =>
+      (i.property_code || '').toLowerCase().includes(query) ||
+      (i.property_name || '').toLowerCase().includes(query) ||
+      (i.location || '').toLowerCase().includes(query) ||
+      (i.department || '').toLowerCase().includes(query)
+    );
+  }
+
+  return filtered.sort((a, b) =>
+    (a.property_name || '').localeCompare(b.property_name || '', undefined, { numeric: true, sensitivity: 'base' })
+  );
+}
+
+function buildQrPayloadText(unit) {
+  return [
+    '168 PROPERTY TAG',
+    `Code: ${unit.property_code || 'N/A'}`,
+    `Name: ${unit.property_name || 'N/A'}`,
+    `Dept: ${unit.department || 'N/A'}`,
+    `Loc: ${unit.location || 'N/A'}`
+  ].join('\n');
+}
+
+function openLabelPrintModal(singleCompId = null) {
+  if (singleCompId) {
+    const unit = inventory.find(c => getId(c) === singleCompId);
+    if (!unit) return alert('Workstation not found.');
+    currentLabelUnits = [unit];
+  } else {
+    currentLabelUnits = getCurrentlyFilteredWorkstations();
+    if (!currentLabelUnits.length) return alert('No workstations available to print.');
+  }
+
+  const titleEl = document.getElementById('label-modal-title');
+  if (titleEl) {
+    titleEl.innerText = currentLabelUnits.length === 1
+      ? `🏷️ Property Label — ${currentLabelUnits[0].property_name || currentLabelUnits[0].property_code}`
+      : `🏷️ Print Property Labels (${currentLabelUnits.length} Units)`;
+  }
+
+  renderLabelPreviewGrid();
+  openModal('label-print-modal');
+}
+
+function refreshLabelPreviewSize() {
+  renderLabelPreviewGrid();
+}
+
+function renderLabelPreviewGrid() {
+  const container = document.getElementById('label-print-preview');
+  if (!container) return;
+
+  const sizeMode = document.getElementById('label-size-select')?.value || 'standard';
+  const qrSize = sizeMode === 'compact' ? 68 : 88;
+
+  container.innerHTML = '';
+
+  currentLabelUnits.forEach((unit, index) => {
+    const sticker = document.createElement('div');
+    sticker.className = 'property-sticker-card';
+    sticker.style.cssText = `
+      background: #ffffff;
+      border: 2px solid #0f172a;
+      border-radius: 6px;
+      padding: ${sizeMode === 'compact' ? '8px 10px' : '12px 14px'};
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      color: #0f172a;
+      font-family: Arial, Helvetica, sans-serif;
+    `;
+
+    sticker.innerHTML = `
+      <div style="flex: 1; min-width: 0;">
+        <div style="font-size: 0.65rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #475569; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-bottom: 5px;">
+          168 IT ASSET TAG
+        </div>
+        <div style="font-size: ${sizeMode === 'compact' ? '0.95rem' : '1.1rem'}; font-weight: 800; line-height: 1.2; word-break: break-word;">
+          ${escapeHtmlText(unit.property_code || 'NO CODE')}
+        </div>
+        <div style="font-size: ${sizeMode === 'compact' ? '0.8rem' : '0.9rem'}; font-weight: 600; color: #1e293b; margin-top: 2px; word-break: break-word;">
+          ${escapeHtmlText(unit.property_name || '-')}
+        </div>
+        <div style="font-size: 0.75rem; color: #334155; margin-top: 6px; line-height: 1.35;">
+          <div><strong>Dept:</strong> ${escapeHtmlText(unit.department || '-')}</div>
+          <div><strong>Loc:</strong> ${escapeHtmlText(unit.location || '-')}</div>
+        </div>
+      </div>
+      <div id="sticker-qr-${index}" style="flex-shrink: 0; width: ${qrSize}px; height: ${qrSize}px; display: flex; align-items: center; justify-content: center;"></div>
+    `;
+
+    container.appendChild(sticker);
+
+    const qrTarget = document.getElementById(`sticker-qr-${index}`);
+    if (qrTarget && typeof QRCode !== 'undefined') {
+      new QRCode(qrTarget, {
+        text: buildQrPayloadText(unit),
+        width: qrSize,
+        height: qrSize,
+        colorDark: '#0f172a',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.M
+      });
+    }
+  });
+}
+
+function printPropertyLabels() {
+  const preview = document.getElementById('label-print-preview');
+  if (!preview || !currentLabelUnits.length) return;
+
+  const sizeMode = document.getElementById('label-size-select')?.value || 'standard';
+  const stickerWidth = sizeMode === 'compact' ? '2.5in' : '3.5in';
+  const stickerMinHeight = sizeMode === 'compact' ? '1.25in' : '2in';
+
+  const cloneContainer = preview.cloneNode(true);
+  const origCanvases = preview.querySelectorAll('canvas');
+  const clonedQrBoxes = cloneContainer.querySelectorAll('[id^="sticker-qr-"]');
+
+  origCanvases.forEach((canvas, idx) => {
+    const box = clonedQrBoxes[idx];
+    if (box) {
+      box.innerHTML = `<img src="${canvas.toDataURL('image/png')}" style="width: 100%; height: 100%; display: block;">`;
+    }
+  });
+
+  const printWin = window.open('', '_blank', 'width=900,height=700');
+  if (!printWin) return alert('Please allow pop-ups in your browser to print labels.');
+
+  printWin.document.write(`
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <title>168 Property Labels</title>
+      <style>
+        @page { margin: 0.4in; }
+        body {
+          margin: 0;
+          padding: 0;
+          font-family: Arial, Helvetica, sans-serif;
+          background: #ffffff;
+        }
+        .sheet {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
+          align-items: flex-start;
+        }
+        .property-sticker-card {
+          width: ${stickerWidth};
+          min-height: ${stickerMinHeight};
+          box-sizing: border-box;
+          page-break-inside: avoid;
+          break-inside: avoid;
+        }
+      </style>
+    </head>
+    <body>
+      <div class="sheet">${cloneContainer.innerHTML}</div>
+      <script>
+        window.onload = function() {
+          window.focus();
+          window.print();
+          window.onafterprint = function() { window.close(); };
+        };
+      </script>
+    </body>
+    </html>
+  `);
+  printWin.document.close();
 }
