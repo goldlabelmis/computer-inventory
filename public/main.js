@@ -1607,17 +1607,17 @@ function formatPartForQr(part) {
   const brand = cleanParsedValue(part.brand);
   const model = cleanParsedValue(part.model);
   const specs = cleanParsedValue(part.specs);
-  const sn = cleanParsedValue(part.serial_number);
 
-  const brandModel = [brand, model].filter(Boolean).join(' ');
-  const details = [brandModel, specs, sn ? `SN:${sn}` : ''].filter(Boolean).join(' | ');
+  const brandModel = [brand, model].filter(Boolean).join(' ').trim();
+  const combined = [brandModel, specs].filter(Boolean).join(' - ').trim();
+  const shortDetails = combined.length > 48 ? `${combined.slice(0, 45)}...` : combined;
 
-  return `${typeLabel}: ${details || 'N/A'}`;
+  return `${typeLabel}: ${shortDetails || 'N/A'}`;
 }
 
 function buildQrPayloadText(unit) {
-  const headerLines = [
-    '168 PROPERTY TAG',
+  const lines = [
+    '168 ASSET',
     `Code: ${unit.property_code || 'N/A'}`,
     `Name: ${unit.property_name || 'N/A'}`,
     `Dept: ${unit.department || 'N/A'}`,
@@ -1627,7 +1627,7 @@ function buildQrPayloadText(unit) {
   const uniqueParts = [];
   const seenPartKeys = new Set();
   (unit.parts || []).forEach(p => {
-    const key = `${p.item_type || ''}|${p.brand || ''}|${p.model || ''}|${cleanParsedValue(p.specs)}|${cleanParsedValue(p.serial_number)}`.toLowerCase();
+    const key = `${p.item_type || ''}|${p.brand || ''}|${p.model || ''}|${cleanParsedValue(p.specs)}`.toLowerCase();
     if (!seenPartKeys.has(key)) {
       seenPartKeys.add(key);
       uniqueParts.push(p);
@@ -1635,12 +1635,15 @@ function buildQrPayloadText(unit) {
   });
 
   const sortedParts = sortPartsByType(uniqueParts);
-  if (!sortedParts.length) {
-    return [...headerLines, 'Specs: None recorded'].join('\n');
+  let payload = lines.join('\n');
+
+  for (const part of sortedParts) {
+    const line = formatPartForQr(part);
+    if ((payload + '\n' + line).length > 320) break;
+    payload += '\n' + line;
   }
 
-  const specLines = ['--- SPECS ---', ...sortedParts.map(formatPartForQr)];
-  return [...headerLines, ...specLines].join('\n');
+  return payload;
 }
 
 function openLabelPrintModal(singleCompId = null) {
@@ -1673,7 +1676,7 @@ function renderLabelPreviewGrid() {
   if (!container) return;
 
   const sizeMode = document.getElementById('label-size-select')?.value || 'standard';
-  const qrSize = sizeMode === 'compact' ? 68 : 88;
+  const qrSize = sizeMode === 'compact' ? 84 : 104;
 
   container.innerHTML = '';
 
@@ -1709,7 +1712,7 @@ function renderLabelPreviewGrid() {
           <div><strong>Loc:</strong> ${escapeHtmlText(unit.location || '-')}</div>
         </div>
       </div>
-      <div id="sticker-qr-${index}" style="flex-shrink: 0; width: ${qrSize}px; height: ${qrSize}px; display: flex; align-items: center; justify-content: center;"></div>
+      <div id="sticker-qr-${index}" style="flex-shrink: 0; width: ${qrSize + 12}px; height: ${qrSize + 12}px; padding: 6px; background: #ffffff; box-sizing: border-box; display: flex; align-items: center; justify-content: center;"></div>
     `;
 
     container.appendChild(sticker);
