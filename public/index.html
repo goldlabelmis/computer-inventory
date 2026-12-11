@@ -27,7 +27,6 @@
         <!-- CATEGORY 2: ASSETS, LABELS & TOOLS -->
         <div class="nav-group admin-only" style="display: inline-flex; align-items: center; gap: 6px;">
           <button class="btn btn-secondary" onclick="openLabelPrintModal()">🏷️ Print Labels</button>
-          <a href="spares.html" class="btn btn-warning" style="text-decoration: none;">📦 Spare Parts</a>
           <button class="btn btn-primary" onclick="openModal('workstation-modal')">+ Add Workstation</button>
         </div>
 
@@ -60,7 +59,7 @@
           <div class="stat-value" id="stat-history">0</div>
         </div>
 
-        <div class="stat-card card-amber" style="cursor: pointer;" onclick="openStatCardModal('spares')" title="Click to open Spare Parts">
+        <div class="stat-card card-amber" style="cursor: pointer;" onclick="openStatCardModal('spares')" title="Click to view Spare Parts details">
           <div class="stat-title">📦 Spare Parts</div>
           <div class="stat-value" id="stat-spares">0</div>
         </div>
@@ -111,7 +110,7 @@
 
   <!-- MODAL: STAT CARD OVERVIEW (PCs / HISTORY / SPARES) -->
   <div id="stat-overview-modal" class="modal">
-    <div class="modal-card" style="max-width: 860px; width: 95%;">
+    <div class="modal-card" style="max-width: 900px; width: 95%;">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--border, #e2e8f0); padding-bottom: 0.75rem; margin-bottom: 1rem;">
         <h3 id="stat-modal-title" style="margin: 0;">Overview</h3>
         <div style="display: inline-flex; align-items: center; gap: 8px;">

@@ -1,5 +1,6 @@
 let inventory = [];
 let technicians = [];
+let spareParts = [];
 let selectedDepartment = 'ALL';
 let selectedLocation = 'ALL';
 let activeDetailsCompId = null;
@@ -270,6 +271,7 @@ document.addEventListener('DOMContentLoaded', () => {
   checkAuth();
   loadInventory();
   loadTechnicians();
+  loadSpareParts();
 
   document.getElementById('search-input')?.addEventListener('input', () => filterData());
 
@@ -306,6 +308,7 @@ document.addEventListener('DOMContentLoaded', () => {
           closeModal('login-modal');
           await checkAuth();
           loadInventory();
+          loadSpareParts();
           recordHistoryAction('Login', username, 'Signed into inventory portal');
         } else {
           alert('Invalid credentials!');
@@ -577,11 +580,35 @@ async function loadDashboardStats() {
   }
 }
 
+async function loadSpareParts() {
+  const endpoints = ['/api/spare-parts', '/api/spares'];
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : (data.data || data.spares || data.spareParts || []);
+        if (Array.isArray(list)) {
+          spareParts = list;
+          calculateLocalStats();
+          return;
+        }
+      }
+    } catch {
+      // Try next endpoint if needed
+    }
+  }
+  spareParts = [];
+  calculateLocalStats();
+}
+
+function getSpareQuantity(part) {
+  const q = Number(part?.quantity ?? part?.qty ?? part?.stock ?? 1);
+  return Number.isFinite(q) && q > 0 ? q : 1;
+}
+
 function calculateLocalStats() {
-  let totalParts = 0;
-  inventory.forEach(item => {
-    totalParts += (item.parts || []).length;
-  });
+  const totalSpares = spareParts.reduce((sum, p) => sum + getSpareQuantity(p), 0);
 
   const pcEl = document.getElementById('stat-pcs');
   const historyEl = document.getElementById('stat-history');
@@ -590,12 +617,12 @@ function calculateLocalStats() {
 
   if (pcEl) pcEl.innerText = inventory.length;
   if (historyEl) historyEl.innerText = activityHistory.length;
-  if (sparesEl) sparesEl.innerText = totalParts;
+  if (sparesEl) sparesEl.innerText = totalSpares;
   if (techEl) techEl.innerText = technicians.length;
 }
 
 /* CLICKABLE STAT CARDS HANDLER */
-function openStatCardModal(type) {
+async function openStatCardModal(type) {
   if (type === 'techs') {
     if (!isAdmin()) {
       alert('Admin privileges required to manage technicians.');
@@ -657,34 +684,49 @@ function openStatCardModal(type) {
       </table>
     `;
   } else if (type === 'spares') {
-    let totalParts = 0;
-    const typeCounts = new Map();
+    await loadSpareParts();
+    const totalQty = spareParts.reduce((sum, p) => sum + getSpareQuantity(p), 0);
+    titleEl.innerText = `📦 Spare Parts Details (${totalQty})`;
 
-    inventory.forEach(item => {
-      (item.parts || []).forEach(p => {
-        totalParts++;
-        const partLabel = normalizeCategoryType(p.item_type || 'Component');
-        typeCounts.set(partLabel, (typeCounts.get(partLabel) || 0) + 1);
-      });
-    });
+    const sortedSpares = sortPartsByType(spareParts.map(p => ({
+      ...p,
+      item_type: p.item_type || p.type || p.category || 'Component'
+    })));
 
-    titleEl.innerText = `📦 Spare & Recorded Parts (${totalParts})`;
-    const sortedEntries = Array.from(typeCounts.entries()).sort((a, b) => b[1] - a[1]);
-    const rows = sortedEntries.map(([partType, count]) => `
-      <tr>
-        <td><strong>${escapeHtmlText(partType)}</strong></td>
-        <td>${count}</td>
-      </tr>
-    `).join('');
+    const rows = sortedSpares.map(p => {
+      const partType = p.item_type || p.type || p.category || '-';
+      const brandModel = `${p.brand || ''} ${p.model || ''}`.trim() || (p.name || '-');
+      const specsAndSN = formatPartSpecsAndSN(p) || '-';
+      const qty = getSpareQuantity(p);
+      const dateVal = p.date_purchased || p.date || p.updated_at || '-';
+
+      return `
+        <tr>
+          <td><strong>${escapeHtmlText(partType)}</strong></td>
+          <td>${escapeHtmlText(brandModel)}</td>
+          <td>${escapeHtmlText(specsAndSN)}</td>
+          <td>${escapeHtmlText(String(qty))}</td>
+          <td>${escapeHtmlText(dateVal)}</td>
+        </tr>
+      `;
+    }).join('');
 
     bodyEl.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 0.9rem; flex-wrap: wrap;">
-        <span style="font-size: 0.85rem; color: #64748b;">Breakdown of parts across inventory or jump to Spare Parts page:</span>
+        <span style="font-size: 0.85rem; color: #64748b;">Read-only view of spare parts. To add, edit, or delete spare parts, open the Spare Parts page:</span>
         <a href="spares.html" class="btn btn-sm btn-warning" style="text-decoration: none;">📦 Open Spare Parts Page</a>
       </div>
       <table>
-        <thead><tr><th>Part Type</th><th>Total Count</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="2">No parts recorded.</td></tr>'}</tbody>
+        <thead>
+          <tr>
+            <th>Type</th>
+            <th>Brand / Model</th>
+            <th>Specs / SN</th>
+            <th>Qty</th>
+            <th>Date</th>
+          </tr>
+        </thead>
+        <tbody>${rows || '<tr><td colspan="5">No spare parts found in Spare Parts.</td></tr>'}</tbody>
       </table>
     `;
   }
