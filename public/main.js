@@ -1,6 +1,5 @@
 let inventory = [];
 let technicians = [];
-let selectedPCId = 'ALL';
 let selectedDepartment = 'ALL';
 let selectedLocation = 'ALL';
 let expandedCards = {};
@@ -41,12 +40,12 @@ function sortPartsByType(partsList) {
 }
 
 // GLOBAL MODAL CONTROLS
-window.openModal = function(id) { 
+window.openModal = function(id) {
   const modal = document.getElementById(id);
-  if (modal) modal.classList.add('active'); 
+  if (modal) modal.classList.add('active');
 };
 
-window.closeModal = function(id) { 
+window.closeModal = function(id) {
   const modal = document.getElementById(id);
   if (modal) {
     modal.classList.remove('active');
@@ -193,7 +192,6 @@ function resetInventoryFilters() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  // DISABLE AUTOCOMPLETE & PREVENT PASSWORD AUTOFILL SITE-WIDE
   const applyAutofillProtections = () => {
     document.querySelectorAll('input').forEach(input => {
       input.setAttribute('autocomplete', 'off');
@@ -205,7 +203,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   applyAutofillProtections();
 
-  // Watch for dynamically rendered inputs (modals, forms)
   const observer = new MutationObserver(() => {
     applyAutofillProtections();
   });
@@ -214,15 +211,6 @@ document.addEventListener('DOMContentLoaded', () => {
   checkAuth();
   loadInventory();
   loadTechnicians();
-
-  // SIDEBAR TOGGLE HANDLER
-  const sidebarToggleBtn = document.getElementById('sidebar-toggle-btn');
-  const appSidebar = document.getElementById('app-sidebar') || document.querySelector('.sidebar');
-  if (sidebarToggleBtn && appSidebar) {
-    sidebarToggleBtn.addEventListener('click', () => {
-      appSidebar.classList.toggle('collapsed');
-    });
-  }
 
   document.getElementById('search-input')?.addEventListener('input', () => filterData());
 
@@ -530,7 +518,7 @@ function exportToExcel() {
     alert('Admin privileges required to export inventory reports.');
     return openModal('login-modal');
   }
-  window.location.href = `/api/export/excel?computerId=${encodeURIComponent(selectedPCId)}`;
+  window.location.href = `/api/export/excel?computerId=ALL`;
 }
 
 /* SPREADSHEET IMPORT FUNCTIONS */
@@ -1078,7 +1066,6 @@ async function loadInventory() {
   const res = await fetch('/api/inventory');
   inventory = await res.json();
   populateInventoryFilters();
-  renderSidebar();
   filterData();
   calculateLocalStats();
 }
@@ -1107,13 +1094,13 @@ function renderTechManageList() {
   const list = document.getElementById('tech-manage-list');
   if (!list) return;
   list.innerHTML = technicians.length ? '' : '<li style="text-align:center; padding:0.5rem; color:#94a3b8;">No technicians found.</li>';
-  
+
   technicians.forEach(t => {
     const techId = getId(t);
     const li = document.createElement('li');
     li.className = 'tech-item';
     li.style.cssText = 'display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid #e2e8f0;';
-    
+
     li.innerHTML = `
       <span>👤 ${t.name}</span>
       ${isAdmin() ? `<button class="btn btn-sm btn-danger" style="padding: 2px 8px; cursor: pointer;" onclick="deleteTech('${techId}')">❌</button>` : ''}
@@ -1131,48 +1118,10 @@ async function deleteTech(id) {
   }
 }
 
-function renderSidebar() {
-  const sidebar = document.getElementById('pc-list-sidebar');
-  if (!sidebar) return;
-  sidebar.innerHTML = `
-    <li class="${selectedPCId === 'ALL' ? 'active' : ''}" onclick="filterByPC('ALL')">
-      <span class="icon">💻</span>
-      <span class="label">All PCs</span>
-    </li>
-  `;
-
-  const sortedInventory = [...inventory].sort((a, b) => 
-    (a.property_name || '').localeCompare(b.property_name || '', undefined, { numeric: true, sensitivity: 'base' })
-  );
-
-  sortedInventory.forEach(item => {
-    const itemId = getId(item);
-    const li = document.createElement('li');
-    li.className = selectedPCId == itemId ? 'active' : '';
-    li.innerHTML = `
-      <span class="icon">🖥️</span>
-      <span class="label">${item.property_name}</span>
-    `;
-    li.onclick = () => filterByPC(itemId);
-    sidebar.appendChild(li);
-  });
-}
-
-function filterByPC(id) {
-  selectedPCId = id;
-  expandedCards = {};
-  renderSidebar();
-  filterData();
-}
-
 function filterData() {
   const queryInput = document.getElementById('search-input');
   const query = queryInput ? queryInput.value.toLowerCase().trim() : '';
   let filtered = inventory;
-
-  if (selectedPCId !== 'ALL') {
-    filtered = filtered.filter(i => getId(i) == selectedPCId);
-  }
 
   if (selectedDepartment !== 'ALL') {
     filtered = filtered.filter(i => (i.department || '').trim() === selectedDepartment);
@@ -1216,15 +1165,23 @@ function filterData() {
   if (locSelect) locSelect.value = selectedLocation;
   renderActiveFilterChips();
 
-  filtered.sort((a, b) => 
+  filtered.sort((a, b) =>
     (a.property_name || '').localeCompare(b.property_name || '', undefined, { numeric: true, sensitivity: 'base' })
   );
 
   render(filtered);
 }
 
-function toggleDetails(id) {
-  expandedCards[id] = !expandedCards[id];
+function expandCard(id) {
+  if (!expandedCards[id]) {
+    expandedCards[id] = true;
+    filterData();
+  }
+}
+
+function closeCardDetails(event, id) {
+  if (event) event.stopPropagation();
+  expandedCards[id] = false;
   filterData();
 }
 
@@ -1244,8 +1201,7 @@ function render(data) {
 
   data.forEach(item => {
     const itemId = getId(item);
-    const isSingleSelection = selectedPCId !== 'ALL';
-    const isExpanded = isSingleSelection ? true : !!expandedCards[itemId];
+    const isExpanded = !!expandedCards[itemId];
 
     const actionHeader = isAdmin() ? '<th>Action</th>' : '';
     const tableColspan = isAdmin() ? 5 : 4;
@@ -1302,8 +1258,13 @@ function render(data) {
 
     const card = document.createElement('div');
     card.className = 'device-card';
+    card.style.cursor = isExpanded ? 'default' : 'pointer';
+    card.onclick = () => {
+      if (!isExpanded) expandCard(itemId);
+    };
+
     card.innerHTML = `
-      <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
         <div class="device-meta" style="flex: 1;">
           <div class="meta-item"><label>CODE</label><span>${item.property_code || '-'}</span></div>
           <div class="meta-item"><label>NAME</label><span>${item.property_name || '-'}</span></div>
@@ -1312,12 +1273,7 @@ function render(data) {
           <div class="meta-item"><label>DRP 1</label><span>${item.drp1 || '-'}</span></div>
           <div class="meta-item"><label>DRP 2</label><span>${item.drp2 || '-'}</span></div>
         </div>
-        <div class="card-actions">
-          ${!isSingleSelection ? `
-            <button class="btn btn-sm btn-outline" onclick="toggleDetails('${itemId}')">
-              ${isExpanded ? 'Hide Details' : 'Show Details'}
-            </button>
-          ` : ''}
+        <div class="card-actions" onclick="event.stopPropagation()">
           <button class="btn btn-sm btn-outline" onclick="openLabelPrintModal('${itemId}')" title="Print QR Property Sticker">🏷️ Label</button>
           ${isAdmin() ? `
             <button class="btn btn-sm btn-secondary" onclick="cloneWorkstation('${itemId}')">📑 Clone</button>
@@ -1328,10 +1284,13 @@ function render(data) {
       </div>
 
       ${isExpanded ? `
-      <div class="details-section" style="margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1rem;">
-        <div class="sub-header">
-          <h4>Parts & Peripherals</h4>
-          ${isAdmin() ? `<button class="btn btn-sm btn-outline" onclick="openPartModal('${itemId}')">+ Add Part</button>` : ''}
+      <div class="details-section" onclick="event.stopPropagation()" style="margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1rem;">
+        <div class="sub-header" style="display: flex; justify-content: space-between; align-items: center;">
+          <h4 style="margin: 0;">Parts & Peripherals</h4>
+          <div style="display: inline-flex; align-items: center; gap: 8px;">
+            ${isAdmin() ? `<button class="btn btn-sm btn-outline" onclick="openPartModal('${itemId}')">+ Add Part</button>` : ''}
+            <button type="button" class="btn btn-sm btn-secondary" onclick="closeCardDetails(event, '${itemId}')">✕ Close</button>
+          </div>
         </div>
         <table>
           <thead><tr><th>Type</th><th>Brand/Model</th><th>Specs / SN</th><th>Date</th>${actionHeader}</tr></thead>
@@ -1354,25 +1313,25 @@ function render(data) {
 }
 
 /* EDIT/OPEN/CLONE HANDLERS */
-function openPartModal(compId) { 
+function openPartModal(compId) {
   if (!isAdmin()) return alert('Admin access required.');
   document.getElementById('part-id').value = '';
-  document.getElementById('part-comp-id').value = compId; 
+  document.getElementById('part-comp-id').value = compId;
   document.getElementById('part-modal-title').innerText = 'Add Part';
-  openModal('part-modal'); 
+  openModal('part-modal');
 }
 
-function openRepairModal(compId) { 
+function openRepairModal(compId) {
   if (!isAdmin()) return alert('Admin access required.');
   document.getElementById('repair-id').value = '';
-  document.getElementById('repair-comp-id').value = compId; 
+  document.getElementById('repair-comp-id').value = compId;
   document.getElementById('repair-modal-title').innerText = 'Log Repair';
-  openModal('repair-modal'); 
+  openModal('repair-modal');
 }
 
-function openTechModal() { 
+function openTechModal() {
   if (!isAdmin()) return alert('Admin access required.');
-  openModal('tech-modal'); 
+  openModal('tech-modal');
 }
 
 function cloneWorkstation(id) {
@@ -1476,11 +1435,7 @@ function editRepair(compId, repairId) {
 
 /* DELETE OPERATIONS */
 function refreshAfterLocalMutation() {
-  if (selectedPCId !== 'ALL' && !inventory.some(c => getId(c) === String(selectedPCId))) {
-    selectedPCId = 'ALL';
-  }
   populateInventoryFilters();
-  renderSidebar();
   filterData();
   calculateLocalStats();
 }
@@ -1520,7 +1475,6 @@ async function deleteAllPCs() {
       }
     }
 
-    selectedPCId = 'ALL';
     expandedCards = {};
     await loadInventory();
   } finally {
@@ -1579,9 +1533,6 @@ function getCurrentlyFilteredWorkstations() {
   const query = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
   let filtered = [...inventory];
 
-  if (selectedPCId !== 'ALL') {
-    filtered = filtered.filter(i => getId(i) == selectedPCId);
-  }
   if (selectedDepartment !== 'ALL') {
     filtered = filtered.filter(i => (i.department || '').trim() === selectedDepartment);
   }
