@@ -55,14 +55,14 @@
           <div class="stat-value" id="stat-pcs">0</div>
         </div>
 
-        <div class="stat-card card-green" style="cursor: pointer;" onclick="openStatCardModal('parts')" title="Click to view Parts breakdown">
-          <div class="stat-title">🧩 Total Parts</div>
-          <div class="stat-value" id="stat-parts">0</div>
+        <div class="stat-card card-green" style="cursor: pointer;" onclick="openStatCardModal('history')" title="Click to view all Add, Edit, Delete & Repair history">
+          <div class="stat-title">📜 History</div>
+          <div class="stat-value" id="stat-history">0</div>
         </div>
 
-        <div class="stat-card card-amber" style="cursor: pointer;" onclick="openStatCardModal('repairs')" title="Click to view Repair logs overview">
-          <div class="stat-title">🛠️ Total Repairs</div>
-          <div class="stat-value" id="stat-repairs">0</div>
+        <div class="stat-card card-amber" style="cursor: pointer;" onclick="openStatCardModal('spares')" title="Click to open Spare Parts">
+          <div class="stat-title">📦 Spare Parts</div>
+          <div class="stat-value" id="stat-spares">0</div>
         </div>
 
         <div class="stat-card card-purple" style="cursor: pointer;" onclick="openStatCardModal('techs')" title="Click to manage Technicians">
@@ -109,12 +109,15 @@
     </div>
   </div>
 
-  <!-- MODAL: STAT CARD OVERVIEW (PCs / PARTS / REPAIRS) -->
+  <!-- MODAL: STAT CARD OVERVIEW (PCs / HISTORY / SPARES) -->
   <div id="stat-overview-modal" class="modal">
-    <div class="modal-card" style="max-width: 760px; width: 95%;">
+    <div class="modal-card" style="max-width: 860px; width: 95%;">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--border, #e2e8f0); padding-bottom: 0.75rem; margin-bottom: 1rem;">
         <h3 id="stat-modal-title" style="margin: 0;">Overview</h3>
-        <button type="button" class="btn btn-sm btn-secondary" onclick="closeModal('stat-overview-modal')">✕ Close</button>
+        <div style="display: inline-flex; align-items: center; gap: 8px;">
+          <button type="button" id="clear-history-btn" class="btn btn-sm btn-danger" style="display: none;" onclick="clearActivityHistory()">🗑️ Clear Log</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="closeModal('stat-overview-modal')">✕ Close</button>
+        </div>
       </div>
       <div id="stat-overview-body" style="max-height: 68vh; overflow-y: auto;"></div>
     </div>

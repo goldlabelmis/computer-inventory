@@ -6,6 +6,49 @@ let activeDetailsCompId = null;
 let currentUser = null;
 let currentLabelUnits = [];
 
+const HISTORY_STORAGE_KEY = 'inventory_168_activity_history_v1';
+let activityHistory = loadActivityHistoryFromStorage();
+
+function loadActivityHistoryFromStorage() {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveActivityHistoryToStorage() {
+  try {
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(activityHistory.slice(0, 300)));
+  } catch (err) {
+    console.warn('Could not save history log:', err);
+  }
+}
+
+function recordHistoryAction(action, target, details = '') {
+  const entry = {
+    id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: new Date().toLocaleString(),
+    actor: currentUser?.username || 'Admin',
+    action,
+    target,
+    details
+  };
+  activityHistory.unshift(entry);
+  saveActivityHistoryToStorage();
+  calculateLocalStats();
+}
+
+window.clearActivityHistory = function() {
+  if (!confirm('Clear all recorded activity history entries?')) return;
+  activityHistory = [];
+  saveActivityHistoryToStorage();
+  calculateLocalStats();
+  openStatCardModal('history');
+};
+
 const PART_TYPE_ORDER = [
   'cpu',
   'motherboard',
@@ -56,6 +99,8 @@ window.closeModal = function(id) {
       if (content) content.innerHTML = '';
     }
     if (id === 'stat-overview-modal') {
+      const clearBtn = document.getElementById('clear-history-btn');
+      if (clearBtn) clearBtn.style.display = 'none';
       const body = document.getElementById('stat-overview-body');
       if (body) body.innerHTML = '';
     }
@@ -261,6 +306,7 @@ document.addEventListener('DOMContentLoaded', () => {
           closeModal('login-modal');
           await checkAuth();
           loadInventory();
+          recordHistoryAction('Login', username, 'Signed into inventory portal');
         } else {
           alert('Invalid credentials!');
         }
@@ -337,8 +383,17 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
+      if (editId) {
+        recordHistoryAction('Edited Workstation', `${payload.property_name} (${payload.property_code})`, `Dept: ${payload.department || '-'}, Loc: ${payload.location || '-'}`);
+      } else if (cloneFromId) {
+        recordHistoryAction('Cloned Workstation', `${payload.property_name} (${payload.property_code})`, shouldCopyParts ? 'Copied parts from source unit' : 'Workstation info only');
+      } else {
+        recordHistoryAction('Added Workstation', `${payload.property_name} (${payload.property_code})`, `Dept: ${payload.department || '-'}, Loc: ${payload.location || '-'}`);
+      }
+
       closeModal('workstation-modal');
       await loadInventory();
+      refreshActiveDetailsModal();
 
       if (!editId) {
         const savedUnit = inventory.find(c =>
@@ -358,8 +413,12 @@ document.addEventListener('DOMContentLoaded', () => {
     partForm.onsubmit = async (e) => {
       e.preventDefault();
       const partId = document.getElementById('part-id').value;
+      const compId = document.getElementById('part-comp-id').value;
+      const comp = inventory.find(c => getId(c) === String(compId));
+      const pcLabel = comp ? (comp.property_name || comp.property_code || compId) : compId;
+
       const payload = {
-        computer_id: document.getElementById('part-comp-id').value,
+        computer_id: compId,
         item_type: document.getElementById('part-type').value,
         brand: document.getElementById('part-brand').value,
         model: document.getElementById('part-model').value,
@@ -379,6 +438,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (res.status === 401 || res.status === 403) return alert('Admin access required.');
 
+      const partSummary = `${payload.item_type} ${[payload.brand, payload.model].filter(Boolean).join(' ')}`.trim();
+      recordHistoryAction(partId ? 'Edited Part' : 'Added Part', `${pcLabel} — ${partSummary}`, cleanParsedValue(payload.specs) || '');
+
       closeModal('part-modal');
       await loadInventory();
       refreshActiveDetailsModal();
@@ -391,8 +453,12 @@ document.addEventListener('DOMContentLoaded', () => {
     repairForm.onsubmit = async (e) => {
       e.preventDefault();
       const repairId = document.getElementById('repair-id').value;
+      const compId = document.getElementById('repair-comp-id').value;
+      const comp = inventory.find(c => getId(c) === String(compId));
+      const pcLabel = comp ? (comp.property_name || comp.property_code || compId) : compId;
+
       const payload = {
-        computer_id: document.getElementById('repair-comp-id').value,
+        computer_id: compId,
         log_date: document.getElementById('repair-date').value,
         item: document.getElementById('repair-item').value,
         description: document.getElementById('repair-desc').value,
@@ -409,6 +475,8 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       if (res.status === 401 || res.status === 403) return alert('Admin access required.');
+
+      recordHistoryAction(repairId ? 'Edited Repair' : 'Logged Repair', `${pcLabel} — ${payload.item}`, `${payload.description} (Tech: ${payload.remarks})`);
 
       closeModal('repair-modal');
       await loadInventory();
@@ -435,6 +503,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (res.ok) {
         input.value = '';
+        recordHistoryAction('Added Technician', name, 'Technician roster updated');
         loadTechnicians();
       } else {
         alert('Technician already exists or failed to add.');
@@ -474,7 +543,7 @@ async function checkAuth() {
         authBtn.className = 'btn btn-secondary';
         authBtn.onclick = () => openModal('login-modal');
       }
-      updateDashboardUI(inventory.length, 0, 0, technicians.length);
+      calculateLocalStats();
     }
 
     toggleAdminControls();
@@ -490,6 +559,7 @@ function toggleAdminControls() {
 }
 
 async function logout() {
+  recordHistoryAction('Logout', currentUser?.username || 'Admin', 'Signed out of inventory portal');
   await fetch('/api/auth/logout', { method: 'POST' });
   currentUser = null;
   checkAuth();
@@ -500,8 +570,8 @@ async function loadDashboardStats() {
   try {
     const res = await fetch('/api/dashboard/stats');
     if (!res.ok) return calculateLocalStats();
-    const stats = await res.json();
-    updateDashboardUI(stats.totalComputers, stats.totalParts, stats.totalRepairs, stats.totalTechs);
+    await res.json();
+    calculateLocalStats();
   } catch (err) {
     calculateLocalStats();
   }
@@ -509,24 +579,19 @@ async function loadDashboardStats() {
 
 function calculateLocalStats() {
   let totalParts = 0;
-  let totalRepairs = 0;
   inventory.forEach(item => {
     totalParts += (item.parts || []).length;
-    totalRepairs += (item.history || []).length;
   });
-  updateDashboardUI(inventory.length, totalParts, totalRepairs, technicians.length);
-}
 
-function updateDashboardUI(pcs, parts, repairs, techs) {
   const pcEl = document.getElementById('stat-pcs');
-  const partEl = document.getElementById('stat-parts');
-  const repairEl = document.getElementById('stat-repairs');
+  const historyEl = document.getElementById('stat-history');
+  const sparesEl = document.getElementById('stat-spares');
   const techEl = document.getElementById('stat-techs');
 
-  if (pcEl) pcEl.innerText = pcs;
-  if (partEl) partEl.innerText = parts;
-  if (repairEl) repairEl.innerText = repairs;
-  if (techEl) techEl.innerText = techs;
+  if (pcEl) pcEl.innerText = inventory.length;
+  if (historyEl) historyEl.innerText = activityHistory.length;
+  if (sparesEl) sparesEl.innerText = totalParts;
+  if (techEl) techEl.innerText = technicians.length;
 }
 
 /* CLICKABLE STAT CARDS HANDLER */
@@ -542,7 +607,12 @@ function openStatCardModal(type) {
 
   const titleEl = document.getElementById('stat-modal-title');
   const bodyEl = document.getElementById('stat-overview-body');
+  const clearHistoryBtn = document.getElementById('clear-history-btn');
   if (!titleEl || !bodyEl) return;
+
+  if (clearHistoryBtn) {
+    clearHistoryBtn.style.display = type === 'history' && activityHistory.length ? 'inline-flex' : 'none';
+  }
 
   if (type === 'pcs') {
     titleEl.innerText = `💻 Total PCs (${inventory.length})`;
@@ -567,7 +637,26 @@ function openStatCardModal(type) {
         <tbody>${rows || '<tr><td colspan="5">No PCs found.</td></tr>'}</tbody>
       </table>
     `;
-  } else if (type === 'parts') {
+  } else if (type === 'history') {
+    titleEl.innerText = `📜 Activity History (${activityHistory.length})`;
+    const rows = activityHistory.map(h => `
+      <tr>
+        <td style="white-space: nowrap;">${escapeHtmlText(h.timestamp || '-')}</td>
+        <td><strong>${escapeHtmlText(h.action || '-')}</strong></td>
+        <td>${escapeHtmlText(h.target || '-')}</td>
+        <td>${escapeHtmlText(h.details || '-')}</td>
+        <td>${escapeHtmlText(h.actor || '-')}</td>
+      </tr>
+    `).join('');
+
+    bodyEl.innerHTML = `
+      <p style="font-size: 0.82rem; color: #64748b; margin-top: 0;">Tracks actions performed in this browser (Add, Edit, Delete, Clone, Import, Repair, Login/Logout).</p>
+      <table>
+        <thead><tr><th>When</th><th>Action</th><th>Item / Unit</th><th>Details</th><th>User</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="5">No activity recorded yet. Add, edit, or delete an item to see it here.</td></tr>'}</tbody>
+      </table>
+    `;
+  } else if (type === 'spares') {
     let totalParts = 0;
     const typeCounts = new Map();
 
@@ -579,7 +668,7 @@ function openStatCardModal(type) {
       });
     });
 
-    titleEl.innerText = `🧩 Total Parts (${totalParts})`;
+    titleEl.innerText = `📦 Spare & Recorded Parts (${totalParts})`;
     const sortedEntries = Array.from(typeCounts.entries()).sort((a, b) => b[1] - a[1]);
     const rows = sortedEntries.map(([partType, count]) => `
       <tr>
@@ -589,43 +678,13 @@ function openStatCardModal(type) {
     `).join('');
 
     bodyEl.innerHTML = `
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 0.9rem; flex-wrap: wrap;">
+        <span style="font-size: 0.85rem; color: #64748b;">Breakdown of parts across inventory or jump to Spare Parts page:</span>
+        <a href="spares.html" class="btn btn-sm btn-warning" style="text-decoration: none;">📦 Open Spare Parts Page</a>
+      </div>
       <table>
         <thead><tr><th>Part Type</th><th>Total Count</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="2">No parts recorded.</td></tr>'}</tbody>
-      </table>
-    `;
-  } else if (type === 'repairs') {
-    const allRepairs = [];
-    inventory.forEach(item => {
-      const compId = getId(item);
-      (item.history || []).forEach(h => {
-        allRepairs.push({
-          compId,
-          pcName: item.property_name || item.property_code || '-',
-          date: h.log_date || '-',
-          item: h.item || '-',
-          desc: h.description || '-',
-          tech: h.remarks || '-'
-        });
-      });
-    });
-
-    titleEl.innerText = `🛠️ Maintenance & Repair Logs (${allRepairs.length})`;
-    const rows = allRepairs.slice(0, 100).map(r => `
-      <tr>
-        <td>${escapeHtmlText(r.date)}</td>
-        <td><a href="javascript:void(0)" onclick="closeModal('stat-overview-modal'); openWorkstationDetailsModal('${r.compId}')"><strong>${escapeHtmlText(r.pcName)}</strong></a></td>
-        <td>${escapeHtmlText(r.item)}</td>
-        <td>${escapeHtmlText(r.desc)}</td>
-        <td>${escapeHtmlText(r.tech)}</td>
-      </tr>
-    `).join('');
-
-    bodyEl.innerHTML = `
-      <p style="font-size: 0.82rem; color: #64748b; margin-top: 0;">Showing up to the latest 100 repair entries. Click any PC name to open its full card.</p>
-      <table>
-        <thead><tr><th>Date</th><th>PC</th><th>Item</th><th>Description</th><th>Tech</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="5">No repair logs recorded.</td></tr>'}</tbody>
       </table>
     `;
   }
@@ -638,6 +697,7 @@ function exportToExcel() {
     alert('Admin privileges required to export inventory reports.');
     return openModal('login-modal');
   }
+  recordHistoryAction('Exported Excel', 'Inventory Report', 'Downloaded Excel spreadsheet');
   window.location.href = `/api/export/excel?computerId=ALL`;
 }
 
@@ -1171,6 +1231,11 @@ async function handleSpreadsheetImport(e) {
     }
 
     await loadInventory();
+    recordHistoryAction(
+      'Imported Spreadsheet',
+      file.name,
+      `Added ${createdPCs} PC(s), ${createdParts} part(s), ${createdRepairs} repair(s)`
+    );
     statusBox.innerText = `Done! Added ${createdPCs} PC(s), skipped ${skippedPCs} existing PC(s), added ${createdParts} part(s), and ${createdRepairs} repair log(s).`;
     setTimeout(() => closeModal('import-modal'), 1200);
   } catch (err) {
@@ -1231,9 +1296,12 @@ function renderTechManageList() {
 
 async function deleteTech(id) {
   if (!isAdmin()) return alert('Admin access required.');
+  const techObj = technicians.find(t => getId(t) === String(id));
+  const techName = techObj?.name || id;
   if (confirm('Remove this technician?')) {
     const res = await fetch(`/api/technicians/${id}`, { method: 'DELETE' });
     if (res.status === 401 || res.status === 403) return alert('Admin access required.');
+    recordHistoryAction('Deleted Technician', techName, 'Removed from technician roster');
     loadTechnicians();
   }
 }
@@ -1590,7 +1658,8 @@ async function deleteAllPCs() {
   if (!isAdmin()) return alert('Admin access required.');
   if (!inventory.length) return alert('There are no PCs to delete.');
 
-  if (!confirm(`Are you sure you want to delete ALL ${inventory.length} PC(s) and their recorded parts/repairs? This cannot be undone.`)) {
+  const countBeforeDelete = inventory.length;
+  if (!confirm(`Are you sure you want to delete ALL ${countBeforeDelete} PC(s) and their recorded parts/repairs? This cannot be undone.`)) {
     return;
   }
 
@@ -1623,6 +1692,7 @@ async function deleteAllPCs() {
 
     closeModal('workstation-details-modal');
     await loadInventory();
+    recordHistoryAction('Deleted All PCs', `${countBeforeDelete} Workstations`, 'Bulk deleted all workstations');
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -1633,6 +1703,8 @@ async function deleteAllPCs() {
 
 async function deleteComp(id) {
   if (!isAdmin()) return alert('Admin access required.');
+  const targetComp = inventory.find(c => getId(c) === String(id));
+  const targetLabel = targetComp ? `${targetComp.property_name || ''} (${targetComp.property_code || ''})`.trim() : id;
   if (!confirm('Delete workstation?')) return;
 
   const res = await fetch(`/api/computers/${id}`, { method: 'DELETE' });
@@ -1643,11 +1715,21 @@ async function deleteComp(id) {
   if (activeDetailsCompId === String(id)) {
     closeModal('workstation-details-modal');
   }
+  recordHistoryAction('Deleted Workstation', targetLabel, 'Removed workstation unit');
   refreshAfterLocalMutation();
 }
 
 async function deletePart(id) {
   if (!isAdmin()) return alert('Admin access required.');
+  let partLabel = id;
+  inventory.forEach(comp => {
+    const found = (comp.parts || []).find(p => getId(p) === String(id));
+    if (found) {
+      const unitName = comp.property_name || comp.property_code || '';
+      const partName = `${found.item_type || 'Part'} ${[found.brand, found.model].filter(Boolean).join(' ')}`.trim();
+      partLabel = unitName ? `${unitName} — ${partName}` : partName;
+    }
+  });
   if (!confirm('Delete part?')) return;
 
   const res = await fetch(`/api/components/${id}`, { method: 'DELETE' });
@@ -1658,11 +1740,20 @@ async function deletePart(id) {
     ...comp,
     parts: (comp.parts || []).filter(p => getId(p) !== id)
   }));
+  recordHistoryAction('Deleted Part', partLabel, 'Removed part from workstation');
   refreshAfterLocalMutation();
 }
 
 async function deleteRepair(id) {
   if (!isAdmin()) return alert('Admin access required.');
+  let repairLabel = id;
+  inventory.forEach(comp => {
+    const found = (comp.history || []).find(h => getId(h) === String(id));
+    if (found) {
+      const unitName = comp.property_name || comp.property_code || '';
+      repairLabel = unitName ? `${unitName} — ${found.item || 'Repair'}` : (found.item || 'Repair');
+    }
+  });
   if (!confirm('Delete log?')) return;
 
   const res = await fetch(`/api/repair-logs/${id}`, { method: 'DELETE' });
@@ -1673,6 +1764,7 @@ async function deleteRepair(id) {
     ...comp,
     history: (comp.history || []).filter(h => getId(h) !== id)
   }));
+  recordHistoryAction('Deleted Repair', repairLabel, 'Removed repair log entry');
   refreshAfterLocalMutation();
 }
 
@@ -1848,6 +1940,8 @@ function printPropertyLabels() {
       box.innerHTML = `<img src="${canvas.toDataURL('image/png')}" style="width: 100%; height: 100%; display: block;">`;
     }
   });
+
+  recordHistoryAction('Printed Labels', `${currentLabelUnits.length} Sticker(s)`, `Size: ${sizeMode}`);
 
   const printWin = window.open('', '_blank', 'width=900,height=700');
   if (!printWin) return alert('Please allow pop-ups in your browser to print labels.');
