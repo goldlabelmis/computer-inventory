@@ -43,6 +43,7 @@ function recordHistoryAction(action, target, details = '') {
 }
 
 window.clearActivityHistory = function() {
+  if (!isAdmin()) return alert('Admin access required.');
   if (!confirm('Clear all recorded activity history entries?')) return;
   activityHistory = [];
   saveActivityHistoryToStorage();
@@ -607,6 +608,72 @@ function getSpareQuantity(part) {
   return Number.isFinite(q) && q > 0 ? q : 1;
 }
 
+function detectInkColor(part) {
+  const explicitColor = cleanParsedValue(
+    part?.color || part?.ink_color || part?.inkColor || part?.colour || ''
+  );
+  if (explicitColor) {
+    return explicitColor.replace(/\b\w/g, c => c.toUpperCase());
+  }
+
+  const haystack = [
+    part?.item_type,
+    part?.type,
+    part?.category,
+    part?.brand,
+    part?.model,
+    part?.name,
+    part?.specs,
+    part?.description
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const knownColors = [
+    'Light Cyan',
+    'Light Magenta',
+    'Photo Black',
+    'Matte Black',
+    'Tri-Color',
+    'Tricolor',
+    'Black',
+    'Cyan',
+    'Magenta',
+    'Yellow',
+    'Red',
+    'Blue',
+    'Green',
+    'Gray',
+    'Grey'
+  ];
+
+  for (const colorName of knownColors) {
+    const pattern = new RegExp(`\\b${colorName.replace(/[\s-]/g, '[\\s-]?')}\\b`, 'i');
+    if (pattern.test(haystack)) {
+      return colorName === 'Tricolor' ? 'Tri-Color' : colorName;
+    }
+  }
+
+  return '';
+}
+
+function formatSpareDisplayType(part) {
+  const rawType = String(part?.item_type || part?.type || part?.category || 'Component').trim();
+  const normalizedType = normalizeCategoryType(rawType);
+  const displayType = normalizedType === 'Component' && rawType ? rawType : normalizedType;
+
+  if (/^ink\b/i.test(displayType) || /^ink$/i.test(rawType)) {
+    const color = detectInkColor(part);
+    const baseLabel = /^ink$/i.test(displayType) ? 'Ink' : displayType;
+    if (color && !baseLabel.toLowerCase().includes(color.toLowerCase())) {
+      return `${baseLabel} ${color}`;
+    }
+    return baseLabel;
+  }
+
+  return displayType;
+}
+
 function calculateLocalStats() {
   const totalSpares = spareParts.reduce((sum, p) => sum + getSpareQuantity(p), 0);
 
@@ -616,13 +683,20 @@ function calculateLocalStats() {
   const techEl = document.getElementById('stat-techs');
 
   if (pcEl) pcEl.innerText = inventory.length;
-  if (historyEl) historyEl.innerText = activityHistory.length;
+  if (historyEl) historyEl.innerText = isAdmin() ? activityHistory.length : '🔒';
   if (sparesEl) sparesEl.innerText = totalSpares;
   if (techEl) techEl.innerText = technicians.length;
 }
 
 /* CLICKABLE STAT CARDS HANDLER */
 async function openStatCardModal(type) {
+  if (type === 'history') {
+    if (!isAdmin()) {
+      alert('Admin privileges required to view History.');
+      return openModal('login-modal');
+    }
+  }
+
   if (type === 'techs') {
     if (!isAdmin()) {
       alert('Admin privileges required to manage technicians.');
@@ -638,7 +712,7 @@ async function openStatCardModal(type) {
   if (!titleEl || !bodyEl) return;
 
   if (clearHistoryBtn) {
-    clearHistoryBtn.style.display = type === 'history' && activityHistory.length ? 'inline-flex' : 'none';
+    clearHistoryBtn.style.display = type === 'history' && isAdmin() && activityHistory.length ? 'inline-flex' : 'none';
   }
 
   if (type === 'pcs') {
@@ -690,11 +764,11 @@ async function openStatCardModal(type) {
 
     const sortedSpares = sortPartsByType(spareParts.map(p => ({
       ...p,
-      item_type: p.item_type || p.type || p.category || 'Component'
+      item_type: formatSpareDisplayType(p)
     })));
 
     const rows = sortedSpares.map(p => {
-      const partType = p.item_type || p.type || p.category || '-';
+      const partType = formatSpareDisplayType(p) || '-';
       const brandModel = `${p.brand || ''} ${p.model || ''}`.trim() || (p.name || '-');
       const specsAndSN = formatPartSpecsAndSN(p) || '-';
       const qty = getSpareQuantity(p);
@@ -711,11 +785,21 @@ async function openStatCardModal(type) {
       `;
     }).join('');
 
+    const adminBanner = isAdmin()
+      ? `
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 0.9rem; flex-wrap: wrap;">
+          <span style="font-size: 0.85rem; color: #64748b;">Read-only view of spare parts. To add, edit, or delete spare parts, open the Spare Parts page:</span>
+          <a href="spares.html" class="btn btn-sm btn-warning" style="text-decoration: none;">📦 Open Spare Parts Page</a>
+        </div>
+      `
+      : `
+        <div style="margin-bottom: 0.9rem;">
+          <span style="font-size: 0.85rem; color: #64748b;">Read-only view of spare parts.</span>
+        </div>
+      `;
+
     bodyEl.innerHTML = `
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 0.9rem; flex-wrap: wrap;">
-        <span style="font-size: 0.85rem; color: #64748b;">Read-only view of spare parts. To add, edit, or delete spare parts, open the Spare Parts page:</span>
-        <a href="spares.html" class="btn btn-sm btn-warning" style="text-decoration: none;">📦 Open Spare Parts Page</a>
-      </div>
+      ${adminBanner}
       <table>
         <thead>
           <tr>
@@ -1553,14 +1637,14 @@ function render(data) {
           <div class="meta-item"><label>DRP 1</label><span>${escapeHtmlText(item.drp1 || '-')}</span></div>
           <div class="meta-item"><label>DRP 2</label><span>${escapeHtmlText(item.drp2 || '-')}</span></div>
         </div>
-        <div class="card-actions" onclick="event.stopPropagation()">
-          <button type="button" class="btn btn-sm btn-outline" onclick="openLabelPrintModal('${itemId}')" title="Print QR Property Sticker">🏷️ Label</button>
-          ${isAdmin() ? `
+        ${isAdmin() ? `
+          <div class="card-actions" onclick="event.stopPropagation()">
+            <button type="button" class="btn btn-sm btn-outline" onclick="openLabelPrintModal('${itemId}')" title="Print QR Property Sticker">🏷️ Label</button>
             <button type="button" class="btn btn-sm btn-secondary" onclick="cloneWorkstation('${itemId}')">📑 Clone</button>
             <button type="button" class="btn btn-sm btn-warning" onclick="editWorkstation('${itemId}')">✏️ Edit</button>
             <button type="button" class="btn btn-sm btn-danger" onclick="deleteComp('${itemId}')">Delete Unit</button>
-          ` : ''}
-        </div>
+          </div>
+        ` : ''}
       </div>
     `;
     container.appendChild(card);
@@ -1880,6 +1964,7 @@ function buildQrPayloadText(unit) {
 }
 
 function openLabelPrintModal(singleCompId = null) {
+  if (!isAdmin()) return alert('Admin access required.');
   if (singleCompId) {
     const unit = inventory.find(c => getId(c) === singleCompId);
     if (!unit) return alert('Workstation not found.');
@@ -1965,6 +2050,7 @@ function renderLabelPreviewGrid() {
 }
 
 function printPropertyLabels() {
+  if (!isAdmin()) return alert('Admin access required.');
   const preview = document.getElementById('label-print-preview');
   if (!preview || !currentLabelUnits.length) return;
 
