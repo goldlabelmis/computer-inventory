@@ -27,7 +27,6 @@
         <!-- CATEGORY 2: ASSETS, LABELS & TOOLS -->
         <div class="nav-group admin-only" style="display: inline-flex; align-items: center; gap: 6px;">
           <button class="btn btn-secondary" onclick="openLabelPrintModal()">🏷️ Print Labels</button>
-          <button class="btn btn-secondary" onclick="openTechModal()">🛠️ Technicians</button>
           <a href="spares.html" class="btn btn-warning" style="text-decoration: none;">📦 Spare Parts</a>
           <button class="btn btn-primary" onclick="openModal('workstation-modal')">+ Add Workstation</button>
         </div>
@@ -49,24 +48,24 @@
         <button type="button" id="delete-all-pcs-btn" class="btn btn-danger btn-sm admin-only" onclick="deleteAllPCs()">🗑️ Delete All PC</button>
       </div>
 
-      <!-- ANALYTICS DASHBOARD WIDGET -->
+      <!-- ANALYTICS DASHBOARD WIDGET (4 CLICKABLE STAT CARDS) -->
       <div id="analytics-dashboard">
-        <div class="stat-card card-blue">
+        <div class="stat-card card-blue" style="cursor: pointer;" onclick="openStatCardModal('pcs')" title="Click to view PCs overview">
           <div class="stat-title">💻 Total PCs</div>
           <div class="stat-value" id="stat-pcs">0</div>
         </div>
 
-        <div class="stat-card card-green">
+        <div class="stat-card card-green" style="cursor: pointer;" onclick="openStatCardModal('parts')" title="Click to view Parts breakdown">
           <div class="stat-title">🧩 Total Parts</div>
           <div class="stat-value" id="stat-parts">0</div>
         </div>
 
-        <div class="stat-card card-amber">
+        <div class="stat-card card-amber" style="cursor: pointer;" onclick="openStatCardModal('repairs')" title="Click to view Repair logs overview">
           <div class="stat-title">🛠️ Total Repairs</div>
           <div class="stat-value" id="stat-repairs">0</div>
         </div>
 
-        <div class="stat-card card-purple">
+        <div class="stat-card card-purple" style="cursor: pointer;" onclick="openStatCardModal('techs')" title="Click to manage Technicians">
           <div class="stat-title">👤 Technicians</div>
           <div class="stat-value" id="stat-techs">0</div>
         </div>
@@ -97,6 +96,28 @@
 
       <div id="inventory-list"></div>
     </main>
+  </div>
+
+  <!-- MODAL: WORKSTATION DETAILS CARD -->
+  <div id="workstation-details-modal" class="modal">
+    <div class="modal-card" style="max-width: 960px; width: 95%;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--border, #e2e8f0); padding-bottom: 0.75rem; margin-bottom: 1rem;">
+        <h3 id="details-modal-title" style="margin: 0;">🖥️ Workstation Details</h3>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="closeModal('workstation-details-modal')">✕ Close</button>
+      </div>
+      <div id="workstation-details-content" style="max-height: 75vh; overflow-y: auto;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: STAT CARD OVERVIEW (PCs / PARTS / REPAIRS) -->
+  <div id="stat-overview-modal" class="modal">
+    <div class="modal-card" style="max-width: 760px; width: 95%;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--border, #e2e8f0); padding-bottom: 0.75rem; margin-bottom: 1rem;">
+        <h3 id="stat-modal-title" style="margin: 0;">Overview</h3>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="closeModal('stat-overview-modal')">✕ Close</button>
+      </div>
+      <div id="stat-overview-body" style="max-height: 68vh; overflow-y: auto;"></div>
+    </div>
   </div>
 
   <!-- MODAL: IMPORT SPREADSHEET -->

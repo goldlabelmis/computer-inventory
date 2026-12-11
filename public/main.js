@@ -2,7 +2,7 @@ let inventory = [];
 let technicians = [];
 let selectedDepartment = 'ALL';
 let selectedLocation = 'ALL';
-let expandedCards = {};
+let activeDetailsCompId = null;
 let currentUser = null;
 let currentLabelUnits = [];
 
@@ -50,6 +50,15 @@ window.closeModal = function(id) {
   if (modal) {
     modal.classList.remove('active');
 
+    if (id === 'workstation-details-modal') {
+      activeDetailsCompId = null;
+      const content = document.getElementById('workstation-details-content');
+      if (content) content.innerHTML = '';
+    }
+    if (id === 'stat-overview-modal') {
+      const body = document.getElementById('stat-overview-body');
+      if (body) body.innerHTML = '';
+    }
     if (id === 'workstation-modal') {
       document.getElementById('edit-comp-id').value = '';
       const cloneFromInput = document.getElementById('clone-from-comp-id');
@@ -86,7 +95,12 @@ window.closeModal = function(id) {
 
 window.onclick = function(event) {
   if (event.target.classList.contains('modal')) {
-    event.target.classList.remove('active');
+    const modalId = event.target.id;
+    if (modalId) {
+      window.closeModal(modalId);
+    } else {
+      event.target.classList.remove('active');
+    }
   }
 };
 
@@ -366,7 +380,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (res.status === 401 || res.status === 403) return alert('Admin access required.');
 
       closeModal('part-modal');
-      loadInventory();
+      await loadInventory();
+      refreshActiveDetailsModal();
     };
   }
 
@@ -396,7 +411,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (res.status === 401 || res.status === 403) return alert('Admin access required.');
 
       closeModal('repair-modal');
-      loadInventory();
+      await loadInventory();
+      refreshActiveDetailsModal();
     };
   }
 
@@ -511,6 +527,110 @@ function updateDashboardUI(pcs, parts, repairs, techs) {
   if (partEl) partEl.innerText = parts;
   if (repairEl) repairEl.innerText = repairs;
   if (techEl) techEl.innerText = techs;
+}
+
+/* CLICKABLE STAT CARDS HANDLER */
+function openStatCardModal(type) {
+  if (type === 'techs') {
+    if (!isAdmin()) {
+      alert('Admin privileges required to manage technicians.');
+      return openModal('login-modal');
+    }
+    renderTechManageList();
+    return openModal('tech-modal');
+  }
+
+  const titleEl = document.getElementById('stat-modal-title');
+  const bodyEl = document.getElementById('stat-overview-body');
+  if (!titleEl || !bodyEl) return;
+
+  if (type === 'pcs') {
+    titleEl.innerText = `💻 Total PCs (${inventory.length})`;
+    const rows = [...inventory]
+      .sort((a, b) => (a.property_name || '').localeCompare(b.property_name || '', undefined, { numeric: true, sensitivity: 'base' }))
+      .map(item => {
+        const id = getId(item);
+        return `
+          <tr>
+            <td><strong>${escapeHtmlText(item.property_name || '-')}</strong></td>
+            <td>${escapeHtmlText(item.property_code || '-')}</td>
+            <td>${escapeHtmlText(item.department || '-')}</td>
+            <td>${escapeHtmlText(item.location || '-')}</td>
+            <td><button type="button" class="btn btn-sm btn-outline" onclick="closeModal('stat-overview-modal'); openWorkstationDetailsModal('${id}')">View</button></td>
+          </tr>
+        `;
+      }).join('');
+
+    bodyEl.innerHTML = `
+      <table>
+        <thead><tr><th>Name</th><th>Code</th><th>Dept</th><th>Location</th><th>Details</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="5">No PCs found.</td></tr>'}</tbody>
+      </table>
+    `;
+  } else if (type === 'parts') {
+    let totalParts = 0;
+    const typeCounts = new Map();
+
+    inventory.forEach(item => {
+      (item.parts || []).forEach(p => {
+        totalParts++;
+        const partLabel = normalizeCategoryType(p.item_type || 'Component');
+        typeCounts.set(partLabel, (typeCounts.get(partLabel) || 0) + 1);
+      });
+    });
+
+    titleEl.innerText = `🧩 Total Parts (${totalParts})`;
+    const sortedEntries = Array.from(typeCounts.entries()).sort((a, b) => b[1] - a[1]);
+    const rows = sortedEntries.map(([partType, count]) => `
+      <tr>
+        <td><strong>${escapeHtmlText(partType)}</strong></td>
+        <td>${count}</td>
+      </tr>
+    `).join('');
+
+    bodyEl.innerHTML = `
+      <table>
+        <thead><tr><th>Part Type</th><th>Total Count</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="2">No parts recorded.</td></tr>'}</tbody>
+      </table>
+    `;
+  } else if (type === 'repairs') {
+    const allRepairs = [];
+    inventory.forEach(item => {
+      const compId = getId(item);
+      (item.history || []).forEach(h => {
+        allRepairs.push({
+          compId,
+          pcName: item.property_name || item.property_code || '-',
+          date: h.log_date || '-',
+          item: h.item || '-',
+          desc: h.description || '-',
+          tech: h.remarks || '-'
+        });
+      });
+    });
+
+    titleEl.innerText = `🛠️ Maintenance & Repair Logs (${allRepairs.length})`;
+    const rows = allRepairs.slice(0, 100).map(r => `
+      <tr>
+        <td>${escapeHtmlText(r.date)}</td>
+        <td><a href="javascript:void(0)" onclick="closeModal('stat-overview-modal'); openWorkstationDetailsModal('${r.compId}')"><strong>${escapeHtmlText(r.pcName)}</strong></a></td>
+        <td>${escapeHtmlText(r.item)}</td>
+        <td>${escapeHtmlText(r.desc)}</td>
+        <td>${escapeHtmlText(r.tech)}</td>
+      </tr>
+    `).join('');
+
+    bodyEl.innerHTML = `
+      <p style="font-size: 0.82rem; color: #64748b; margin-top: 0;">Showing up to the latest 100 repair entries. Click any PC name to open its full card.</p>
+      <table>
+        <thead><tr><th>Date</th><th>PC</th><th>Item</th><th>Description</th><th>Tech</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="5">No repair logs recorded.</td></tr>'}</tbody>
+      </table>
+    `;
+  }
+
+  openModal('stat-overview-modal');
 }
 
 function exportToExcel() {
@@ -1102,8 +1222,8 @@ function renderTechManageList() {
     li.style.cssText = 'display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid #e2e8f0;';
 
     li.innerHTML = `
-      <span>👤 ${t.name}</span>
-      ${isAdmin() ? `<button class="btn btn-sm btn-danger" style="padding: 2px 8px; cursor: pointer;" onclick="deleteTech('${techId}')">❌</button>` : ''}
+      <span>👤 ${escapeHtmlText(t.name)}</span>
+      ${isAdmin() ? `<button type="button" class="btn btn-sm btn-danger" style="padding: 2px 8px; cursor: pointer;" onclick="deleteTech('${techId}')">❌</button>` : ''}
     `;
     list.appendChild(li);
   });
@@ -1172,19 +1292,6 @@ function filterData() {
   render(filtered);
 }
 
-function expandCard(id) {
-  if (!expandedCards[id]) {
-    expandedCards[id] = true;
-    filterData();
-  }
-}
-
-function closeCardDetails(event, id) {
-  if (event) event.stopPropagation();
-  expandedCards[id] = false;
-  filterData();
-}
-
 function formatPartSpecsAndSN(p) {
   const cleanSpecs = cleanParsedValue(p.specs);
   const cleanSN = cleanParsedValue(p.serial_number);
@@ -1194,6 +1301,126 @@ function formatPartSpecsAndSN(p) {
   return '';
 }
 
+function buildWorkstationDetailsHtml(item) {
+  const itemId = getId(item);
+  const actionHeader = isAdmin() ? '<th>Action</th>' : '';
+  const tableColspan = isAdmin() ? 5 : 4;
+
+  const uniqueParts = [];
+  const seenPartKeys = new Set();
+  (item.parts || []).forEach(p => {
+    const key = `${p.item_type || ''}|${p.brand || ''}|${p.model || ''}|${cleanParsedValue(p.specs)}|${cleanParsedValue(p.serial_number)}|${p.date_purchased || ''}`.toLowerCase();
+    if (!seenPartKeys.has(key)) {
+      seenPartKeys.add(key);
+      uniqueParts.push(p);
+    }
+  });
+
+  const sortedParts = sortPartsByType(uniqueParts);
+
+  const partsRows = sortedParts.map(p => {
+    const partId = getId(p);
+    const brandModel = `${p.brand || ''} ${p.model || ''}`.trim();
+    const specsAndSN = formatPartSpecsAndSN(p);
+    return `
+      <tr>
+        <td><strong>${escapeHtmlText(p.item_type || '-')}</strong></td>
+        <td>${escapeHtmlText(brandModel)}</td>
+        <td>${escapeHtmlText(specsAndSN)}</td>
+        <td>${escapeHtmlText(p.date_purchased || '-')}</td>
+        ${isAdmin() ? `
+          <td style="white-space: nowrap;">
+            <button type="button" class="btn btn-sm btn-warning" onclick="editPart('${itemId}', '${partId}')">✏️</button>
+            <button type="button" class="btn btn-sm btn-danger" onclick="deletePart('${partId}')">❌</button>
+          </td>
+        ` : ''}
+      </tr>
+    `;
+  }).join('');
+
+  const repairRows = (item.history || []).map(h => {
+    const repairId = getId(h);
+    return `
+      <tr>
+        <td>${escapeHtmlText(h.log_date || '-')}</td>
+        <td><strong>${escapeHtmlText(h.item || '-')}</strong></td>
+        <td>${escapeHtmlText(h.description || '-')}</td>
+        <td>${escapeHtmlText(h.remarks || '-')}</td>
+        ${isAdmin() ? `
+          <td style="white-space: nowrap;">
+            <button type="button" class="btn btn-sm btn-warning" onclick="editRepair('${itemId}', '${repairId}')">✏️</button>
+            <button type="button" class="btn btn-sm btn-danger" onclick="deleteRepair('${repairId}')">❌</button>
+          </td>
+        ` : ''}
+      </tr>
+    `;
+  }).join('');
+
+  return `
+    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1rem; margin-bottom: 1.25rem;">
+      <div class="device-meta">
+        <div class="meta-item"><label>CODE</label><span>${escapeHtmlText(item.property_code || '-')}</span></div>
+        <div class="meta-item"><label>NAME</label><span>${escapeHtmlText(item.property_name || '-')}</span></div>
+        <div class="meta-item"><label>LOCATION</label><span>${escapeHtmlText(item.location || '-')}</span></div>
+        <div class="meta-item"><label>DEPT</label><span>${escapeHtmlText(item.department || '-')}</span></div>
+        <div class="meta-item"><label>DRP 1</label><span>${escapeHtmlText(item.drp1 || '-')}</span></div>
+        <div class="meta-item"><label>DRP 2</label><span>${escapeHtmlText(item.drp2 || '-')}</span></div>
+      </div>
+    </div>
+
+    <div class="sub-header" style="display: flex; justify-content: space-between; align-items: center;">
+      <h4 style="margin: 0;">Parts & Peripherals</h4>
+      ${isAdmin() ? `<button type="button" class="btn btn-sm btn-outline" onclick="openPartModal('${itemId}')">+ Add Part</button>` : ''}
+    </div>
+    <table>
+      <thead><tr><th>Type</th><th>Brand/Model</th><th>Specs / SN</th><th>Date</th>${actionHeader}</tr></thead>
+      <tbody>${partsRows || `<tr><td colspan="${tableColspan}">No parts recorded.</td></tr>`}</tbody>
+    </table>
+
+    <div class="sub-header" style="display: flex; justify-content: space-between; align-items: center; margin-top: 1.25rem;">
+      <h4 style="margin: 0;">🛠️ Maintenance & Repair History</h4>
+      ${isAdmin() ? `<button type="button" class="btn btn-sm btn-outline" onclick="openRepairModal('${itemId}')">+ Log Repair</button>` : ''}
+    </div>
+    <table>
+      <thead><tr><th>Date</th><th>Item</th><th>Description</th><th>Tech</th>${actionHeader}</tr></thead>
+      <tbody>${repairRows || `<tr><td colspan="${tableColspan}">No repair logs recorded.</td></tr>`}</tbody>
+    </table>
+  `;
+}
+
+function openWorkstationDetailsModal(id) {
+  const item = inventory.find(c => getId(c) === String(id));
+  if (!item) return;
+
+  activeDetailsCompId = getId(item);
+  const titleEl = document.getElementById('details-modal-title');
+  const contentEl = document.getElementById('workstation-details-content');
+
+  if (titleEl) {
+    titleEl.innerText = `🖥️ ${item.property_name || 'Workstation'} (${item.property_code || 'No Code'})`;
+  }
+  if (contentEl) {
+    contentEl.innerHTML = buildWorkstationDetailsHtml(item);
+  }
+
+  openModal('workstation-details-modal');
+}
+
+function refreshActiveDetailsModal() {
+  if (!activeDetailsCompId) return;
+  const modal = document.getElementById('workstation-details-modal');
+  if (!modal || !modal.classList.contains('active')) return;
+  const updated = inventory.find(c => getId(c) === String(activeDetailsCompId));
+  if (!updated) {
+    closeModal('workstation-details-modal');
+    return;
+  }
+  const contentEl = document.getElementById('workstation-details-content');
+  if (contentEl) {
+    contentEl.innerHTML = buildWorkstationDetailsHtml(updated);
+  }
+}
+
 function render(data) {
   const container = document.getElementById('inventory-list');
   if (!container) return;
@@ -1201,112 +1428,30 @@ function render(data) {
 
   data.forEach(item => {
     const itemId = getId(item);
-    const isExpanded = !!expandedCards[itemId];
-
-    const actionHeader = isAdmin() ? '<th>Action</th>' : '';
-    const tableColspan = isAdmin() ? 5 : 4;
-
-    const uniqueParts = [];
-    const seenPartKeys = new Set();
-    (item.parts || []).forEach(p => {
-      const key = `${p.item_type || ''}|${p.brand || ''}|${p.model || ''}|${cleanParsedValue(p.specs)}|${cleanParsedValue(p.serial_number)}|${p.date_purchased || ''}`.toLowerCase();
-      if (!seenPartKeys.has(key)) {
-        seenPartKeys.add(key);
-        uniqueParts.push(p);
-      }
-    });
-
-    const sortedParts = sortPartsByType(uniqueParts);
-
-    const partsRows = sortedParts.map(p => {
-      const partId = getId(p);
-      const brandModel = `${p.brand || ''} ${p.model || ''}`.trim();
-      const specsAndSN = formatPartSpecsAndSN(p);
-      return `
-        <tr>
-          <td><strong>${p.item_type || '-'}</strong></td>
-          <td>${brandModel}</td>
-          <td>${specsAndSN}</td>
-          <td>${p.date_purchased || '-'}</td>
-          ${isAdmin() ? `
-            <td style="white-space: nowrap;">
-              <button class="btn btn-sm btn-warning" onclick="editPart('${itemId}', '${partId}')">✏️</button>
-              <button class="btn btn-sm btn-danger" onclick="deletePart('${partId}')">❌</button>
-            </td>
-          ` : ''}
-        </tr>
-      `;
-    }).join('');
-
-    const repairRows = (item.history || []).map(h => {
-      const repairId = getId(h);
-      return `
-        <tr>
-          <td>${h.log_date || '-'}</td>
-          <td><strong>${h.item || '-'}</strong></td>
-          <td>${h.description || '-'}</td>
-          <td>${h.remarks || '-'}</td>
-          ${isAdmin() ? `
-            <td style="white-space: nowrap;">
-              <button class="btn btn-sm btn-warning" onclick="editRepair('${itemId}', '${repairId}')">✏️</button>
-              <button class="btn btn-sm btn-danger" onclick="deleteRepair('${repairId}')">❌</button>
-            </td>
-          ` : ''}
-        </tr>
-      `;
-    }).join('');
-
     const card = document.createElement('div');
     card.className = 'device-card';
-    card.style.cursor = isExpanded ? 'default' : 'pointer';
-    card.onclick = () => {
-      if (!isExpanded) expandCard(itemId);
-    };
+    card.style.cursor = 'pointer';
+    card.onclick = () => openWorkstationDetailsModal(itemId);
 
     card.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
         <div class="device-meta" style="flex: 1;">
-          <div class="meta-item"><label>CODE</label><span>${item.property_code || '-'}</span></div>
-          <div class="meta-item"><label>NAME</label><span>${item.property_name || '-'}</span></div>
-          <div class="meta-item"><label>LOCATION</label><span>${item.location || '-'}</span></div>
-          <div class="meta-item"><label>DEPT</label><span>${item.department || '-'}</span></div>
-          <div class="meta-item"><label>DRP 1</label><span>${item.drp1 || '-'}</span></div>
-          <div class="meta-item"><label>DRP 2</label><span>${item.drp2 || '-'}</span></div>
+          <div class="meta-item"><label>CODE</label><span>${escapeHtmlText(item.property_code || '-')}</span></div>
+          <div class="meta-item"><label>NAME</label><span>${escapeHtmlText(item.property_name || '-')}</span></div>
+          <div class="meta-item"><label>LOCATION</label><span>${escapeHtmlText(item.location || '-')}</span></div>
+          <div class="meta-item"><label>DEPT</label><span>${escapeHtmlText(item.department || '-')}</span></div>
+          <div class="meta-item"><label>DRP 1</label><span>${escapeHtmlText(item.drp1 || '-')}</span></div>
+          <div class="meta-item"><label>DRP 2</label><span>${escapeHtmlText(item.drp2 || '-')}</span></div>
         </div>
         <div class="card-actions" onclick="event.stopPropagation()">
-          <button class="btn btn-sm btn-outline" onclick="openLabelPrintModal('${itemId}')" title="Print QR Property Sticker">🏷️ Label</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="openLabelPrintModal('${itemId}')" title="Print QR Property Sticker">🏷️ Label</button>
           ${isAdmin() ? `
-            <button class="btn btn-sm btn-secondary" onclick="cloneWorkstation('${itemId}')">📑 Clone</button>
-            <button class="btn btn-sm btn-warning" onclick="editWorkstation('${itemId}')">✏️ Edit</button>
-            <button class="btn btn-sm btn-danger" onclick="deleteComp('${itemId}')">Delete Unit</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="cloneWorkstation('${itemId}')">📑 Clone</button>
+            <button type="button" class="btn btn-sm btn-warning" onclick="editWorkstation('${itemId}')">✏️ Edit</button>
+            <button type="button" class="btn btn-sm btn-danger" onclick="deleteComp('${itemId}')">Delete Unit</button>
           ` : ''}
         </div>
       </div>
-
-      ${isExpanded ? `
-      <div class="details-section" onclick="event.stopPropagation()" style="margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1rem;">
-        <div class="sub-header" style="display: flex; justify-content: space-between; align-items: center;">
-          <h4 style="margin: 0;">Parts & Peripherals</h4>
-          <div style="display: inline-flex; align-items: center; gap: 8px;">
-            ${isAdmin() ? `<button class="btn btn-sm btn-outline" onclick="openPartModal('${itemId}')">+ Add Part</button>` : ''}
-            <button type="button" class="btn btn-sm btn-secondary" onclick="closeCardDetails(event, '${itemId}')">✕ Close</button>
-          </div>
-        </div>
-        <table>
-          <thead><tr><th>Type</th><th>Brand/Model</th><th>Specs / SN</th><th>Date</th>${actionHeader}</tr></thead>
-          <tbody>${partsRows || `<tr><td colspan="${tableColspan}">No parts recorded.</td></tr>`}</tbody>
-        </table>
-
-        <div class="sub-header">
-          <h4>🛠️ Maintenance & Repair History</h4>
-          ${isAdmin() ? `<button class="btn btn-sm btn-outline" onclick="openRepairModal('${itemId}')">+ Log Repair</button>` : ''}
-        </div>
-        <table>
-          <thead><tr><th>Date</th><th>Item</th><th>Description</th><th>Tech</th>${actionHeader}</tr></thead>
-          <tbody>${repairRows || `<tr><td colspan="${tableColspan}">No repair logs recorded.</td></tr>`}</tbody>
-        </table>
-      </div>
-      ` : ''}
     `;
     container.appendChild(card);
   });
@@ -1438,6 +1583,7 @@ function refreshAfterLocalMutation() {
   populateInventoryFilters();
   filterData();
   calculateLocalStats();
+  refreshActiveDetailsModal();
 }
 
 async function deleteAllPCs() {
@@ -1475,7 +1621,7 @@ async function deleteAllPCs() {
       }
     }
 
-    expandedCards = {};
+    closeModal('workstation-details-modal');
     await loadInventory();
   } finally {
     if (btn) {
@@ -1494,7 +1640,9 @@ async function deleteComp(id) {
   if (!res.ok) return alert('Failed to delete workstation.');
 
   inventory = inventory.filter(c => getId(c) !== id);
-  delete expandedCards[id];
+  if (activeDetailsCompId === String(id)) {
+    closeModal('workstation-details-modal');
+  }
   refreshAfterLocalMutation();
 }
 
